@@ -1,13 +1,6 @@
 
-Conversation with Gemini
-Fix this issue with my tracks generate inside each other
-Your tracks are clipping into each other because several layouts in ALL_TRACKS cross over themselves in 2D (X, Z) coordinates without enough vertical Y elevation separation. In your screenshot of Desert 5, the early loop (Y = 8 to 12) passes right through the later main straightaway (Y = 12) at nearly the exact same height, creating a solid wall across the road.   
-index.html.txt
-+ 1
-Here is how to fix both the existing campaign tracks and prevent custom tracks from overlapping:
-1. Fix the Overlapping Heights in ALL_TRACKS
-Any time a track's path crosses over itself (like Desert 5, Winter 3, Summer 4, or Desert 2), the upper deck needs at least 12–16 units of Y clearance above the lower deck so the car (and camera) can pass cleanly underneath the road deck (deckDepth = 1.6).   
-index.html.txt
+
+
 Replace the points arrays for the crossing tracks in ALL_TRACKS with these adjusted elevations (specifically raising the upper bridge sections and lowering the underpasses):   
 index.html.txt
 JavaScript
