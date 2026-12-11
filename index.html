@@ -1,3 +1,89 @@
+
+Conversation with Gemini
+Fix this issue with my tracks generate inside each other
+Your tracks are clipping into each other because several layouts in ALL_TRACKS cross over themselves in 2D (X, Z) coordinates without enough vertical Y elevation separation. In your screenshot of Desert 5, the early loop (Y = 8 to 12) passes right through the later main straightaway (Y = 12) at nearly the exact same height, creating a solid wall across the road.   
+index.html.txt
++ 1
+Here is how to fix both the existing campaign tracks and prevent custom tracks from overlapping:
+1. Fix the Overlapping Heights in ALL_TRACKS
+Any time a track's path crosses over itself (like Desert 5, Winter 3, Summer 4, or Desert 2), the upper deck needs at least 12–16 units of Y clearance above the lower deck so the car (and camera) can pass cleanly underneath the road deck (deckDepth = 1.6).   
+index.html.txt
+Replace the points arrays for the crossing tracks in ALL_TRACKS with these adjusted elevations (specifically raising the upper bridge sections and lowering the underpasses):   
+index.html.txt
+JavaScript
+// In desert_5 (Fixes the exact wall shown in your screenshot):
+points: [
+    [-215, 4, -45], [-140, 4, -45], [-105, 5, -15],
+    [-105, 6, 15],  [-140, 6, 45],  [-205, 6, 45],
+    [-205, 8, 0],   [-145, 19, 0],  [-60, 21, 0],   // Elevated bridge over the loop (Y=19-21 vs Y=4-6)
+    [105, 16, 0],   [135, 12, -55], [205, 10, -55],
+    [240, 8, -20],  [240, 6, 20],   [205, 6, 55],
+    [130, 6, 55]
+]
+
+// In winter_3 (Separates the figure-8 crossover at X=-40, Z=110):
+points: [
+    [-90, 4, -160], [-90, 6, 0],    [-85, 8, 110],
+    [-45, 9, 150],  [25, 11, 150],  [65, 15, 110],
+    [65, 22, -35],  [25, 25, -75],  [-10, 25, -75],
+    [-40, 23, -35], [-40, 21, 100], [-40, 8, 225]   // Stays high (Y=21) over the Y=8 lower road
+]
+
+// In desert_2 (Separates the S-curve crossover around X=-50, Z=80):
+points: [
+    [-155, 14, -145], [-55, 14, -145], [-20, 12, -110],
+    [-20, 10, -60],   [-55, 10, -25],  [-125, 8, -25],
+    [-160, 8, 10],    [-160, 6, 45],   [-125, 6, 80],
+    [-30, 6, 80],     [60, 18, 155],   [160, 18, 155],
+    [200, 16, 120],   [200, 14, 60],   [160, 10, 25],
+    [80, 6, 25]
+]
+2. Automatically Prevent Self-Intersections in buildTrackMesh
+To make sure neither campaign edits nor Custom Track Builder splines can ever clip into themselves again, add a self-intersection clearance pass right after sampledFrames is generated in buildTrackMesh(trackObj).   
+index.html.txt
+Whenever two non-adjacent segments of the spline come within scaledWidth * 1.35 horizontally (XZ distance), this automatically lifts the later segment up to create a clean overpass bridge:   
+index.html.txt
+JavaScript
+// Add this right after the sampledFrames loop in buildTrackMesh(trackObj):
+const minHorizontalClearance = scaledWidth * 1.45;
+const minVerticalClearance = 13.5;
+
+for (let i = 0; i < sampledFrames.length; i++) {
+    for (let j = i + 35; j < sampledFrames.length; j++) {
+        const a = sampledFrames[i].pos;
+        const b = sampledFrames[j].pos;
+        const horizDist = Math.hypot(a.x - b.x, a.z - b.z);
+
+        if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
+            // Smoothly raise a window of frames around `j` to form an overpass
+            const boostNeeded = (a.y + minVerticalClearance) - b.y;
+            const rampRadius = 28;
+            for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
+                const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
+                sampledFrames[k].pos.y += boostNeeded * weight;
+            }
+        }
+    }
+}
+
+// Recompute tangents after adjusting Y heights so car pitch & arches match the bridge slope
+for (let i = 0; i < sampledFrames.length; i++) {
+    const prev = sampledFrames[Math.max(0, i - 1)].pos;
+    const next = sampledFrames[Math.min(sampledFrames.length - 1, i + 1)].pos;
+    sampledFrames[i].tangent.subVectors(next, prev).normalize();
+    sampledFrames[i].right.crossVectors(sampledFrames[i].tangent, sampledFrames[i].up).normalize();
+}
+3. Fix getClosestTrackFrame Snapping Under Overpasses
+In getClosestTrackFrame(pos), your current threshold (Math.abs(dy) > 7 ? 4.0 : 0.25) is slightly too loose when driving under a 13-unit overpass—the car can momentarily snap onto the bridge above it. Tighten the vertical check in getClosestTrackFrame:   
+index.html.txt
+JavaScript
+const yWeight = carState.isAirborne ? 0.15 : (Math.abs(dy) > 5.5 ? 12.0 : 0.25);
+This locks the car onto whichever deck it is currently driving on until it reaches a ramp or slopes smoothly up to the bridge.   
+index.html.txt
+Can u give me a new html with that new code injected
+Your updated HTML file is ready:
+HTML icon
+index
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -619,10 +705,10 @@
                 jumps: [{ t: 0.52, launchVy: 20, gap: 0.050 }],
                 iceZones: [{ start: 0.28, end: 0.46 }, { start: 0.70, end: 0.86 }],
                 points: [
-                    [-90, 4, -160], [-90, 8, 0], [-85, 10, 110],
-                    [-45, 12, 150], [25, 14, 150], [65, 16, 110],
-                    [65, 20, -35], [25, 22, -75], [-10, 22, -75],
-                    [-40, 20, -35], [-40, 12, 100], [-40, 6, 225]
+                    [-90, 4, -160], [-90, 6, 0],    [-85, 8, 110],
+                    [-45, 9, 150],  [25, 11, 150],  [65, 15, 110],
+                    [65, 22, -35],  [25, 25, -75],  [-10, 25, -75],
+                    [-40, 23, -35], [-40, 21, 100], [-40, 8, 225]
                 ]
             },
             {
@@ -697,10 +783,10 @@
                 iceZones: [],
                 points: [
                     [-155, 14, -145], [-55, 14, -145], [-20, 12, -110],
-                    [-20, 10, -60], [-55, 10, -25], [-125, 8, -25],
-                    [-160, 8, 10], [-160, 6, 45], [-125, 6, 80],
-                    [-30, 6, 80], [60, 4, 155], [160, 4, 155],
-                    [200, 6, 120], [200, 8, 60], [160, 8, 25],
+                    [-20, 10, -60],   [-55, 10, -25],  [-125, 8, -25],
+                    [-160, 8, 10],    [-160, 6, 45],   [-125, 6, 80],
+                    [-30, 6, 80],     [60, 18, 155],   [160, 18, 155],
+                    [200, 16, 120],   [200, 14, 60],   [160, 10, 25],
                     [80, 6, 25]
                 ]
             },
@@ -752,11 +838,12 @@
                 jumps: [{ t: 0.50, launchVy: 21, gap: 0.052 }],
                 iceZones: [],
                 points: [
-                    [-215, 8, -45], [-140, 8, -45], [-105, 10, -15],
-                    [-105, 12, 15], [-140, 12, 45], [-205, 12, 45],
-                    [-205, 10, 0], [-60, 12, 0], [105, 14, 0],
-                    [135, 12, -55], [205, 10, -55], [240, 8, -20],
-                    [240, 6, 20], [205, 6, 55], [130, 6, 55]
+                    [-215, 4, -45], [-140, 4, -45], [-105, 5, -15],
+                    [-105, 6, 15],  [-140, 6, 45],  [-205, 6, 45],
+                    [-205, 8, 0],   [-145, 19, 0],  [-60, 21, 0],
+                    [105, 16, 0],   [135, 12, -55], [205, 10, -55],
+                    [240, 8, -20],  [240, 6, 20],   [205, 6, 55],
+                    [130, 6, 55]
                 ]
             }
         ];
@@ -1551,6 +1638,35 @@
                 const up = new THREE.Vector3(0, 1, 0);
                 const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
                 sampledFrames.push({ t, pos, tangent, right, up, isGap: isInJumpGap(t) });
+            }
+
+            // Automatically prevent self-intersections by lifting crossing segments into overpasses
+            const minHorizontalClearance = scaledWidth * 1.45;
+            const minVerticalClearance = 13.5;
+
+            for (let i = 0; i < sampledFrames.length; i++) {
+                for (let j = i + 35; j < sampledFrames.length; j++) {
+                    const a = sampledFrames[i].pos;
+                    const b = sampledFrames[j].pos;
+                    const horizDist = Math.hypot(a.x - b.x, a.z - b.z);
+
+                    if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
+                        const boostNeeded = (a.y + minVerticalClearance) - b.y;
+                        const rampRadius = 28;
+                        for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
+                            const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
+                            sampledFrames[k].pos.y += boostNeeded * weight;
+                        }
+                    }
+                }
+            }
+
+            // Recompute tangents after adjusting Y heights so car pitch & arches match the bridge slope
+            for (let i = 0; i < sampledFrames.length; i++) {
+                const prev = sampledFrames[Math.max(0, i - 1)].pos;
+                const next = sampledFrames[Math.min(sampledFrames.length - 1, i + 1)].pos;
+                sampledFrames[i].tangent.subVectors(next, prev).normalize();
+                sampledFrames[i].right.crossVectors(sampledFrames[i].tangent, sampledFrames[i].up).normalize();
             }
 
             // 1. Main Asphalt Surface + Rumble Kerb Strips
@@ -2348,7 +2464,7 @@
                 const dz = pos.z - f.pos.z;
                 const horizSq = dx * dx + dz * dz;
                 // Elevation-aware weighting so Figure-8 overpasses never snap to the lower deck
-                const yWeight = carState.isAirborne ? 0.1 : (Math.abs(dy) > 7 ? 4.0 : 0.25);
+                const yWeight = carState.isAirborne ? 0.15 : (Math.abs(dy) > 5.5 ? 12.0 : 0.25);
                 const score = horizSq + dy * dy * yWeight;
                 if (score < bestScore) {
                     bestScore = score;
