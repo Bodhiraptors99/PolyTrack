@@ -1,0 +1,2746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PolyTrack 1:1 Recreation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,500;0,600;0,700;0,800;0,900;1,800;1,900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090d16;
+            font-family: 'Inter', sans-serif;
+        }
+        #game-canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+        }
+        .hud-text-shadow {
+            text-shadow: 0 3px 12px rgba(0, 0, 0, 0.9);
+        }
+        .poly-btn {
+            transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+            cursor: pointer;
+        }
+        .poly-btn:hover {
+            transform: translateY(-2px);
+        }
+        .poly-btn:active {
+            transform: translateY(1px);
+        }
+        .touch-pedal {
+            touch-action: none;
+            transition: background-color 0.08s ease, transform 0.08s ease;
+        }
+        .touch-pedal:active, .touch-pedal.active {
+            transform: scale(0.94);
+            background-color: rgba(249, 115, 22, 0.75);
+            border-color: rgba(255, 255, 255, 0.6);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.45);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(249, 115, 22, 0.65);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(249, 115, 22, 0.95);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Z-INDEX 1: 3D WebGL Viewport -->
+    <div id="game-canvas-container"></div>
+
+    <!-- Z-INDEX 10: Active Race HUD -->
+    <div id="hud" style="display: none;" class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-6">
+        <!-- Top Bar: Timer, Splits, Checkpoints & Action Buttons -->
+        <div class="flex flex-wrap justify-between items-start gap-2 sm:gap-4">
+            <div class="flex flex-col">
+                <div class="flex items-center gap-3">
+                    <div id="hud-timer" class="text-white font-black italic text-3xl sm:text-5xl tracking-tight tabular-nums hud-text-shadow">00:00.000</div>
+                    <div id="hud-split-delta" class="hidden font-black text-base sm:text-xl tabular-nums px-2.5 py-0.5 rounded-lg bg-slate-950/90 border border-white/20 shadow-lg">-0.000s</div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                    <span id="hud-track-name" class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-orange-500 text-white shadow">Coastal Sprint</span>
+                    <span id="hud-cp" class="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900/85 text-slate-200 border border-white/15">CP 0 / 2</span>
+                    <span id="hud-pb" class="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900/85 text-amber-300 border border-white/15">PB: --:--.---</span>
+                </div>
+            </div>
+
+            <!-- Top-Right Action Controls -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-hud-cam" class="poly-btn bg-slate-900/90 hover:bg-slate-800 text-slate-200 font-bold text-xs uppercase tracking-wider px-3 py-2.5 rounded-xl border border-white/15 shadow-lg" title="Switch Camera [C]">
+                    🎥 <span class="hidden md:inline" id="hud-cam-label">Chase</span>
+                </button>
+                <button id="btn-hud-restart" class="poly-btn bg-slate-900/90 hover:bg-slate-800 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider px-3.5 sm:px-4 py-2.5 rounded-xl border border-white/20 shadow-lg flex items-center gap-1.5">
+                    <span>↻</span> <span class="hidden sm:inline">Restart</span> <span class="hidden lg:inline text-slate-400 text-[11px]">[R]</span>
+                </button>
+                <button id="btn-hud-menu" class="poly-btn bg-orange-500 hover:bg-orange-400 text-white font-black text-xs sm:text-sm uppercase tracking-wider px-4 sm:px-5 py-2.5 rounded-xl border border-orange-300/40 shadow-lg shadow-orange-500/30 flex items-center gap-1.5">
+                    <span>☰</span> Menu
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Countdown & Toast Banner -->
+        <div class="flex flex-col items-center justify-center my-auto">
+            <div id="hud-countdown" class="hidden text-white font-black italic text-7xl sm:text-8xl tracking-tighter hud-text-shadow animate-pulse">3</div>
+            <div id="hud-toast" class="hidden mt-2 px-4 py-1.5 rounded-full bg-slate-950/85 border border-white/20 text-amber-300 font-extrabold text-xs uppercase tracking-widest shadow-xl">Checkpoint!</div>
+        </div>
+
+        <!-- Bottom Bar: Minimap, Touch Controls, Speedometer & Status Badges -->
+        <div class="flex flex-col gap-3">
+            <!-- Mobile / Touch On-Screen Controls -->
+            <div id="touch-controls" class="flex sm:hidden justify-between items-end w-full pointer-events-auto pb-1">
+                <div class="flex gap-2">
+                    <button id="touch-left" class="touch-pedal w-16 h-16 rounded-2xl bg-slate-900/80 border border-white/20 text-white font-black text-2xl flex items-center justify-center shadow-lg">◀</button>
+                    <button id="touch-right" class="touch-pedal w-16 h-16 rounded-2xl bg-slate-900/80 border border-white/20 text-white font-black text-2xl flex items-center justify-center shadow-lg">▶</button>
+                </div>
+                <div class="flex gap-2">
+                    <button id="touch-drift" class="touch-pedal px-3.5 h-16 rounded-2xl bg-amber-500/30 border border-amber-400/50 text-amber-200 font-black text-xs uppercase tracking-wider flex items-center justify-center shadow-lg">DRIFT</button>
+                    <button id="touch-brake" class="touch-pedal w-14 h-16 rounded-2xl bg-rose-600/40 border border-rose-400/50 text-white font-black text-sm flex items-center justify-center shadow-lg">BRK</button>
+                    <button id="touch-gas" class="touch-pedal w-16 h-16 rounded-2xl bg-emerald-500/40 border border-emerald-400/50 text-white font-black text-sm flex items-center justify-center shadow-lg">GAS</button>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-end gap-3">
+                <!-- Left: Minimap + Keyboard Legend -->
+                <div class="flex items-end gap-3">
+                    <div class="glass-panel p-1.5 rounded-2xl hidden xs:block sm:block">
+                        <canvas id="minimap-canvas" width="124" height="124" class="rounded-xl bg-slate-950/80"></canvas>
+                    </div>
+                    <div class="hidden md:flex flex-col gap-1 bg-slate-950/80 border border-white/10 px-3.5 py-2.5 rounded-xl text-[11px] text-slate-300 font-semibold">
+                        <div><span class="text-white font-bold">W / ↑</span> Gas &nbsp;•&nbsp; <span class="text-white font-bold">S / ↓</span> Brake/Rev</div>
+                        <div><span class="text-white font-bold">A D / ← →</span> Steer &nbsp;•&nbsp; <span class="text-white font-bold">SPACE</span> Drift</div>
+                        <div><span class="text-white font-bold">R</span> Quick Reset &nbsp;•&nbsp; <span class="text-white font-bold">C</span> Camera</div>
+                    </div>
+                </div>
+
+                <!-- Right: Badges & Digital Speedometer -->
+                <div class="ml-auto flex items-end gap-3">
+                    <div class="flex flex-col items-end gap-1.5 mb-1">
+                        <span id="hud-boost-badge" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-sky-500 text-slate-950 shadow-lg">TURBO BOOST</span>
+                        <span id="hud-drift-badge" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-amber-500 text-slate-950 shadow-lg">DRIFTING</span>
+                        <span id="hud-offroad-tag" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-rose-600 text-white shadow-lg">RECOVERING</span>
+                    </div>
+                    <div class="glass-panel px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl flex items-baseline gap-1.5">
+                        <span id="hud-speed" class="text-white font-black italic text-3xl sm:text-5xl tabular-nums tracking-tight">0</span>
+                        <span class="text-orange-400 font-extrabold text-[11px] sm:text-xs uppercase tracking-widest">KM/H</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Z-INDEX 30: Main Menu Overlay -->
+    <div id="main-menu" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/60 backdrop-blur-sm">
+        <div class="glass-panel w-full max-w-4xl rounded-3xl p-5 sm:p-8 flex flex-col max-h-[92vh]">
+            <!-- Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                <div>
+                    <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-orange-500/20 border border-orange-500/40 text-orange-400 text-[11px] font-extrabold uppercase tracking-widest mb-1">
+                        <span>🏁</span> Low-Poly Arcade Time Trial
+                    </div>
+                    <h1 class="text-white font-black italic text-3xl sm:text-4xl tracking-tight">POLY<span class="text-orange-500">TRACK</span></h1>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-open-editor" class="poly-btn bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold uppercase tracking-wider px-3.5 py-2.5 rounded-xl border border-sky-300/30 shadow-lg">
+                        🛠️ Track Builder
+                    </button>
+                    <button id="btn-toggle-ghost" class="poly-btn bg-slate-800/90 hover:bg-slate-700 text-cyan-300 text-xs font-bold px-3.5 py-2.5 rounded-xl border border-white/15">
+                        👻 Ghost: ON
+                    </button>
+                    <button id="btn-toggle-sound" class="poly-btn bg-slate-800/90 hover:bg-slate-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl border border-white/15">
+                        🔊 SFX: ON
+                    </button>
+                </div>
+            </div>
+
+            <!-- Difficulty Filter Tabs & Medal Summary -->
+            <div class="flex flex-wrap items-center justify-between gap-2 my-3.5">
+                <div class="flex flex-wrap gap-1.5" id="tier-tabs">
+                    <button data-tier="ALL" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-orange-500 text-white">All (17)</button>
+                    <button data-tier="Summer" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-emerald-300 hover:bg-slate-700">☀️ Summer (7)</button>
+                    <button data-tier="Winter" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-cyan-300 hover:bg-slate-700">❄️ Winter (5)</button>
+                    <button data-tier="Desert" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-amber-300 hover:bg-slate-700">🏜️ Desert (5)</button>
+                    <button data-tier="Custom" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-sky-300 hover:bg-slate-700">🛠️ Custom</button>
+                </div>
+                <div id="menu-medal-counter" class="text-xs font-extrabold text-slate-300 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-white/10">
+                    🏆 Medals: <span class="text-amber-400">0</span> / 68
+                </div>
+            </div>
+
+            <!-- Track Grid -->
+            <div id="menu-track-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto pr-1 flex-1">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Z-INDEX 35: Track Builder / Custom Track Editor Overlay -->
+    <div id="editor-modal" style="display: none;" class="fixed inset-0 z-35 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-3xl rounded-3xl p-5 sm:p-7 flex flex-col max-h-[92vh]">
+            <div class="flex items-center justify-between pb-3 border-b border-white/10">
+                <div>
+                    <h2 class="text-white font-black italic text-2xl tracking-tight">CUSTOM <span class="text-sky-400">TRACK BUILDER</span></h2>
+                    <p class="text-slate-400 text-xs">Click on the 2D grid to place spline waypoints, pick a theme, and race your creation!</p>
+                </div>
+                <button id="btn-close-editor" class="poly-btn bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs uppercase px-3.5 py-2 rounded-xl border border-white/15">✕ Close</button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 my-4 flex-1 overflow-y-auto">
+                <div class="md:col-span-2 flex flex-col items-center justify-center bg-slate-950/90 rounded-2xl border border-white/15 p-2">
+                    <canvas id="editor-canvas" width="420" height="320" class="w-full h-auto rounded-xl cursor-crosshair bg-slate-900"></canvas>
+                    <div class="flex justify-between w-full px-2 pt-2 text-[11px] text-slate-400">
+                        <span>Click to add node • Smooth splines auto-generated</span>
+                        <span id="editor-node-count" class="text-sky-400 font-bold">Nodes: 5</span>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-3 justify-between">
+                    <div class="flex flex-col gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Track Name</label>
+                            <input id="editor-track-name" type="text" value="My Custom Circuit" maxlength="24" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white text-sm font-bold focus:outline-none focus:border-sky-400">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Environment Theme</label>
+                            <select id="editor-theme-select" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white text-sm font-bold focus:outline-none focus:border-sky-400">
+                                <option value="beach">Coastal Beach</option>
+                                <option value="canyon">Red Rock Canyon</option>
+                                <option value="neon">Cyber Neon City</option>
+                                <option value="alpine">Alpine Snow</option>
+                                <option value="desert">Golden Desert</option>
+                                <option value="volcanic">Obsidian Caldera</option>
+                            </select>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="btn-editor-undo" class="poly-btn flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs py-2.5 rounded-xl border border-white/15">↩ Undo</button>
+                            <button id="btn-editor-clear" class="poly-btn flex-1 bg-rose-950/70 hover:bg-rose-900 text-rose-200 font-bold text-xs py-2.5 rounded-xl border border-rose-500/30">Clear</button>
+                        </div>
+                    </div>
+
+                    <button id="btn-editor-race" class="poly-btn w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm uppercase tracking-wider py-3.5 px-4 rounded-xl shadow-lg shadow-emerald-500/25">
+                        🏁 Save & Race Now
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Z-INDEX 40: Finish Screen Overlay -->
+    <div id="finish-screen" style="display: none;" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center">
+            <div id="finish-badge" class="px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-widest mb-2">
+                CIRCUIT COMPLETE
+            </div>
+            <h2 id="finish-track-title" class="text-white font-black italic text-2xl sm:text-3xl tracking-tight mb-4">Circuit Name</h2>
+
+            <div class="w-full bg-slate-900/90 border border-white/10 rounded-2xl p-4 mb-4">
+                <div class="text-slate-400 text-xs font-bold uppercase tracking-wider mb-1">Final Time</div>
+                <div id="finish-time" class="text-white font-black italic text-4xl sm:text-5xl tabular-nums tracking-tight mb-1.5">00:00.000</div>
+                <div id="finish-pb-status" class="text-amber-400 text-xs font-extrabold uppercase tracking-wider">Personal Best: --:--.---</div>
+            </div>
+
+            <!-- 4 Medal Targets (Bronze, Silver, Gold, Author) -->
+            <div class="w-full grid grid-cols-4 gap-1.5 mb-6 text-[11px]">
+                <div id="medal-bronze" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
+                    <div class="font-black text-amber-600 uppercase">Bronze</div>
+                    <div id="target-bronze" class="text-slate-300 font-mono mt-0.5">00:36.0</div>
+                </div>
+                <div id="medal-silver" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
+                    <div class="font-black text-slate-300 uppercase">Silver</div>
+                    <div id="target-silver" class="text-slate-300 font-mono mt-0.5">00:28.0</div>
+                </div>
+                <div id="medal-gold" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
+                    <div class="font-black text-yellow-400 uppercase">Gold</div>
+                    <div id="target-gold" class="text-slate-300 font-mono mt-0.5">00:22.5</div>
+                </div>
+                <div id="medal-author" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
+                    <div class="font-black text-emerald-400 uppercase">Author</div>
+                    <div id="target-author" class="text-slate-300 font-mono mt-0.5">00:20.0</div>
+                </div>
+            </div>
+
+            <div class="w-full flex flex-col sm:flex-row gap-2.5">
+                <button id="btn-finish-retry" class="poly-btn flex-1 bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-sm uppercase tracking-wider py-3.5 px-4 rounded-xl border border-white/15">
+                    ↻ Retry
+                </button>
+                <button id="btn-finish-next" class="poly-btn flex-1 bg-orange-500 hover:bg-orange-400 text-white font-black text-sm uppercase tracking-wider py-3.5 px-4 rounded-xl shadow-lg shadow-orange-500/25">
+                    Next Track →
+                </button>
+            </div>
+            <button id="btn-finish-menu" class="poly-btn w-full mt-2.5 bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider py-3 px-4 rounded-xl border border-white/10">
+                Main Menu
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. SYNTHESIZED WEB AUDIO ENGINE (Engine, Drift Screech, Boost, Scrape, SFX)
+         * ============================================================================
+         */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+                this.engineOsc = null;
+                this.engineGain = null;
+                this.screechGain = null;
+                this.initialized = false;
+            }
+
+            init() {
+                if (this.initialized) return;
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+
+                    // Engine Oscillator
+                    this.engineOsc = this.ctx.createOscillator();
+                    this.engineGain = this.ctx.createGain();
+                    const engineFilter = this.ctx.createBiquadFilter();
+                    this.engineOsc.type = 'sawtooth';
+                    this.engineOsc.frequency.value = 55;
+                    engineFilter.type = 'lowpass';
+                    engineFilter.frequency.value = 300;
+                    this.engineGain.gain.value = 0.0;
+                    this.engineOsc.connect(engineFilter);
+                    engineFilter.connect(this.engineGain);
+                    this.engineGain.connect(this.ctx.destination);
+                    this.engineOsc.start();
+
+                    // Tire Screech Noise Buffer
+                    const bufferSize = this.ctx.sampleRate * 1.5;
+                    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                    const output = noiseBuffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        output[i] = Math.random() * 2 - 1;
+                    }
+                    const whiteNoise = this.ctx.createBufferSource();
+                    whiteNoise.buffer = noiseBuffer;
+                    whiteNoise.loop = true;
+
+                    const bandpass = this.ctx.createBiquadFilter();
+                    bandpass.type = 'bandpass';
+                    bandpass.frequency.value = 1150;
+                    bandpass.Q.value = 4.5;
+
+                    this.screechGain = this.ctx.createGain();
+                    this.screechGain.gain.value = 0;
+
+                    whiteNoise.connect(bandpass);
+                    bandpass.connect(this.screechGain);
+                    this.screechGain.connect(this.ctx.destination);
+                    whiteNoise.start();
+
+                    this.initialized = true;
+                } catch (e) {
+                    console.warn("Audio initialization skipped:", e);
+                }
+            }
+
+            updateEngine(speedRatio, isDrifting, isDriving) {
+                if (!this.initialized || !this.ctx) return;
+                if (!this.enabled || !isDriving) {
+                    this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+                    this.screechGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+                    return;
+                }
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+
+                // Simulated 4-gear shift pitch curve
+                const absRatio = Math.min(Math.abs(speedRatio), 1.3);
+                const gearMod = (absRatio * 3.2) % 1.0;
+                const baseFreq = 50 + absRatio * 95 + gearMod * 42 + (isDrifting ? 18 : 0);
+                this.engineOsc.frequency.setTargetAtTime(baseFreq, this.ctx.currentTime, 0.05);
+
+                const targetGain = 0.032 + absRatio * 0.035;
+                this.engineGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.07);
+
+                // Tire screech during drift
+                const targetScreech = isDrifting ? 0.035 : 0.0;
+                this.screechGain.gain.setTargetAtTime(targetScreech, this.ctx.currentTime, 0.06);
+            }
+
+            playTone(freq, duration, type = 'sine', vol = 0.12) {
+                if (!this.enabled || !this.initialized || !this.ctx) return;
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            }
+
+            playClick() { this.playTone(640, 0.06, 'triangle', 0.1); }
+            playCheckpoint(isAhead) {
+                this.playTone(isAhead ? 659.25 : 523.25, 0.12, 'sine', 0.12);
+                setTimeout(() => this.playTone(isAhead ? 987.77 : 783.99, 0.2, 'sine', 0.12), 65);
+            }
+            playBoost() { this.playTone(340, 0.3, 'sawtooth', 0.09); }
+            playScrape() { this.playTone(140, 0.08, 'square', 0.04); }
+            playFinish() {
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+                    setTimeout(() => this.playTone(f, 0.32, 'triangle', 0.14), idx * 85);
+                });
+            }
+        }
+        const audio = new SoundEngine();
+
+        /**
+         * ============================================================================
+         * 2. OFFICIAL POLYTRACK CAMPAIGN TRACKS (17 Distinct PolyTrack Silhouettes)
+         * ============================================================================
+         */
+        const ALL_TRACKS = [
+            // --- SUMMER CAMPAIGN (7 Distinct Layouts with Gradual Sweeping Turns) ---
+            {
+                id: 'summer_1',
+                name: 'Summer 1',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 16,
+                medals: { bronze: 42000, silver: 34000, gold: 28000, author: 23500 },
+                checkpoints: [0.32, 0.68],
+                boosts: [0.18, 0.74],
+                rings: [0.84],
+                jumps: [{ t: 0.78, launchVy: 18, gap: 0.045 }],
+                iceZones: [],
+                points: [
+                    [-150, 2, 130], [-75, 2, 125], [-35, 3, 85],
+                    [-35, 6, -35], [-75, 8, -75], [-145, 8, -75],
+                    [-180, 8, -35], [-175, 6, 15], [-130, 6, 35],
+                    [45, 6, 35], [220, 4, 35]
+                ]
+            },
+            {
+                id: 'summer_2',
+                name: 'Summer 2',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 16,
+                medals: { bronze: 46000, silver: 37000, gold: 30000, author: 25500 },
+                checkpoints: [0.30, 0.65],
+                boosts: [0.16, 0.52, 0.85],
+                rings: [0.38],
+                jumps: [{ t: 0.54, launchVy: 18, gap: 0.045 }],
+                iceZones: [],
+                points: [
+                    [-150, 2, 165], [-150, 2, 10], [-145, 6, -135],
+                    [-105, 8, -180], [25, 10, -180], [135, 10, -175],
+                    [175, 8, -130], [170, 6, -15], [125, 4, 20],
+                    [20, 4, 20], [-65, 3, 20]
+                ]
+            },
+            {
+                id: 'summer_3',
+                name: 'Summer 3',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 16,
+                medals: { bronze: 38000, silver: 31000, gold: 25500, author: 21500 },
+                checkpoints: [0.35, 0.72],
+                boosts: [0.15, 0.48, 0.78],
+                rings: [0.30, 0.62],
+                jumps: [{ t: 0.52, launchVy: 19, gap: 0.048 }],
+                iceZones: [],
+                points: [
+                    [-240, 4, 0], [-110, 6, 0], [20, 10, 0],
+                    [145, 8, 5], [185, 6, 35], [225, 5, 55],
+                    [295, 4, 65], [330, 4, 95], [330, 3, 155]
+                ]
+            },
+            {
+                id: 'summer_4',
+                name: 'Summer 4',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 15.5,
+                medals: { bronze: 58000, silver: 48000, gold: 41000, author: 36800 },
+                checkpoints: [0.25, 0.52, 0.78],
+                boosts: [0.14, 0.56, 0.86],
+                rings: [0.42],
+                jumps: [{ t: 0.60, launchVy: 19, gap: 0.048 }],
+                iceZones: [],
+                points: [
+                    [-170, 4, -35], [-165, 6, -140], [-125, 8, -180],
+                    [-30, 12, -180], [10, 14, -140], [10, 14, -10],
+                    [-45, 12, 15], [-85, 9, 55], [-80, 8, 115],
+                    [-40, 6, 150], [85, 5, 150], [215, 4, 150]
+                ]
+            },
+            {
+                id: 'summer_5',
+                name: 'Summer 5',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 15.5,
+                medals: { bronze: 74000, silver: 63000, gold: 56500, author: 52000 },
+                checkpoints: [0.22, 0.48, 0.74, 0.90],
+                boosts: [0.12, 0.42, 0.76],
+                rings: [0.28, 0.64],
+                jumps: [{ t: 0.46, launchVy: 19, gap: 0.046 }],
+                iceZones: [],
+                points: [
+                    [-220, 4, 115], [-60, 4, 115], [105, 6, 110],
+                    [145, 8, 70], [145, 14, -35], [105, 18, -70],
+                    [55, 20, -75], [25, 18, -110], [25, 14, -170],
+                    [65, 12, -205], [150, 10, -205], [190, 6, -165],
+                    [190, 4, -20]
+                ]
+            },
+            {
+                id: 'summer_6',
+                name: 'Summer 6',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 15.5,
+                medals: { bronze: 62000, silver: 51500, gold: 44500, author: 40000 },
+                checkpoints: [0.25, 0.55, 0.80],
+                boosts: [0.16, 0.58, 0.85],
+                rings: [0.36],
+                jumps: [{ t: 0.62, launchVy: 20, gap: 0.050 }],
+                iceZones: [],
+                points: [
+                    [-160, 4, -120], [-160, 6, 30], [-120, 6, 70],
+                    [35, 8, 70], [75, 12, 30], [75, 14, -90],
+                    [110, 16, -130], [170, 14, -130], [205, 10, -90],
+                    [205, 5, 25], [165, 4, 60], [90, 4, 60]
+                ]
+            },
+            {
+                id: 'summer_7',
+                name: 'Summer 7',
+                tier: 'Summer',
+                theme: 'beach',
+                roadWidth: 17,
+                medals: { bronze: 48000, silver: 40000, gold: 34500, author: 31000 },
+                checkpoints: [0.28, 0.58, 0.84],
+                boosts: [0.14, 0.44, 0.72],
+                rings: [0.24, 0.54, 0.80],
+                jumps: [
+                    { t: 0.30, launchVy: 20, gap: 0.048 },
+                    { t: 0.64, launchVy: 21, gap: 0.050 }
+                ],
+                iceZones: [],
+                points: [
+                    [0, 4, 240], [0, 8, 120], [0, 14, 0],
+                    [0, 18, -120], [0, 22, -240], [0, 24, -360]
+                ]
+            },
+
+            // --- WINTER CAMPAIGN (5 Distinct Layouts with Gradual Sweeping Turns) ---
+            {
+                id: 'winter_1',
+                name: 'Winter 1',
+                tier: 'Winter',
+                theme: 'alpine',
+                roadWidth: 16,
+                medals: { bronze: 36000, silver: 28000, gold: 22000, author: 18500 },
+                checkpoints: [0.30, 0.68],
+                boosts: [0.18, 0.56],
+                rings: [0.42],
+                jumps: [{ t: 0.60, launchVy: 18, gap: 0.045 }],
+                iceZones: [{ start: 0.25, end: 0.45 }],
+                points: [
+                    [-120, 4, 185], [-120, 4, 25], [-115, 8, -130],
+                    [-75, 10, -170], [65, 12, -170], [105, 10, -130],
+                    [105, 6, -30], [65, 4, 10], [-75, 4, 10]
+                ]
+            },
+            {
+                id: 'winter_2',
+                name: 'Winter 2',
+                tier: 'Winter',
+                theme: 'alpine',
+                roadWidth: 15.5,
+                medals: { bronze: 44000, silver: 36000, gold: 30000, author: 26500 },
+                checkpoints: [0.32, 0.68],
+                boosts: [0.16, 0.54, 0.84],
+                rings: [0.40],
+                jumps: [{ t: 0.58, launchVy: 19, gap: 0.048 }],
+                iceZones: [{ start: 0.20, end: 0.42 }, { start: 0.72, end: 0.88 }],
+                points: [
+                    [-70, 6, 200], [-70, 10, 40], [-65, 14, -125],
+                    [-25, 16, -170], [55, 16, -170], [95, 14, -125],
+                    [95, 8, 20], [95, 4, 155]
+                ]
+            },
+            {
+                id: 'winter_3',
+                name: 'Winter 3',
+                tier: 'Winter',
+                theme: 'alpine',
+                roadWidth: 15.5,
+                medals: { bronze: 58000, silver: 48000, gold: 41000, author: 37500 },
+                checkpoints: [0.24, 0.52, 0.78],
+                boosts: [0.14, 0.48, 0.82],
+                rings: [0.34, 0.68],
+                jumps: [{ t: 0.52, launchVy: 20, gap: 0.050 }],
+                iceZones: [{ start: 0.28, end: 0.46 }, { start: 0.70, end: 0.86 }],
+                points: [
+                    [-90, 4, -160], [-90, 8, 0], [-85, 10, 110],
+                    [-45, 12, 150], [25, 14, 150], [65, 16, 110],
+                    [65, 20, -35], [25, 22, -75], [-10, 22, -75],
+                    [-40, 20, -35], [-40, 12, 100], [-40, 6, 225]
+                ]
+            },
+            {
+                id: 'winter_4',
+                name: 'Winter 4',
+                tier: 'Winter',
+                theme: 'alpine',
+                roadWidth: 16,
+                medals: { bronze: 40000, silver: 32000, gold: 25500, author: 21000 },
+                checkpoints: [0.28, 0.64],
+                boosts: [0.15, 0.52, 0.84],
+                rings: [0.38],
+                jumps: [{ t: 0.56, launchVy: 19, gap: 0.048 }],
+                iceZones: [{ start: 0.18, end: 0.36 }, { start: 0.68, end: 0.84 }],
+                points: [
+                    [-100, 6, -160], [-100, 8, 0], [-95, 8, 130],
+                    [-55, 6, 170], [100, 4, 170], [140, 4, 130],
+                    [140, 6, 70], [100, 8, 35], [25, 10, 35],
+                    [-15, 12, -5], [-15, 12, -145]
+                ]
+            },
+            {
+                id: 'winter_5',
+                name: 'Winter 5',
+                tier: 'Winter',
+                theme: 'alpine',
+                roadWidth: 16,
+                medals: { bronze: 38000, silver: 30000, gold: 23500, author: 19500 },
+                checkpoints: [0.30, 0.68],
+                boosts: [0.16, 0.48, 0.82],
+                rings: [0.32, 0.66],
+                jumps: [{ t: 0.50, launchVy: 20, gap: 0.050 }],
+                iceZones: [{ start: 0.24, end: 0.44 }, { start: 0.66, end: 0.84 }],
+                points: [
+                    [-215, 26, -30], [-100, 20, -25], [-55, 16, 20],
+                    [40, 12, 20], [80, 10, -20], [185, 6, -20],
+                    [225, 5, 15], [215, 4, 60], [115, 4, 65]
+                ]
+            },
+
+            // --- DESERT CAMPAIGN (5 Distinct Layouts with Gradual Sweeping Turns) ---
+            {
+                id: 'desert_1',
+                name: 'Desert 1',
+                tier: 'Desert',
+                theme: 'desert',
+                roadWidth: 16,
+                medals: { bronze: 45000, silver: 37000, gold: 31000, author: 27800 },
+                checkpoints: [0.30, 0.66],
+                boosts: [0.16, 0.54, 0.84],
+                rings: [0.38],
+                jumps: [{ t: 0.58, launchVy: 19, gap: 0.048 }],
+                iceZones: [],
+                points: [
+                    [-175, 8, -115], [-45, 8, -115], [-10, 6, -75],
+                    [-10, 4, 50], [30, 4, 90], [105, 6, 90],
+                    [145, 8, 50], [145, 10, -30], [105, 10, -70],
+                    [30, 8, -65]
+                ]
+            },
+            {
+                id: 'desert_2',
+                name: 'Desert 2',
+                tier: 'Desert',
+                theme: 'canyon',
+                roadWidth: 15.5,
+                medals: { bronze: 52000, silver: 43000, gold: 36000, author: 31800 },
+                checkpoints: [0.26, 0.56, 0.82],
+                boosts: [0.14, 0.50, 0.80],
+                rings: [0.36, 0.68],
+                jumps: [{ t: 0.54, launchVy: 20, gap: 0.050 }],
+                iceZones: [],
+                points: [
+                    [-155, 14, -145], [-55, 14, -145], [-20, 12, -110],
+                    [-20, 10, -60], [-55, 10, -25], [-125, 8, -25],
+                    [-160, 8, 10], [-160, 6, 45], [-125, 6, 80],
+                    [-30, 6, 80], [60, 4, 155], [160, 4, 155],
+                    [200, 6, 120], [200, 8, 60], [160, 8, 25],
+                    [80, 6, 25]
+                ]
+            },
+            {
+                id: 'desert_3',
+                name: 'Desert 3',
+                tier: 'Desert',
+                theme: 'desert',
+                roadWidth: 17,
+                medals: { bronze: 38000, silver: 31000, gold: 25500, author: 21500 },
+                checkpoints: [0.30, 0.65],
+                boosts: [0.16, 0.48, 0.80],
+                rings: [0.28, 0.62],
+                jumps: [{ t: 0.52, launchVy: 22, gap: 0.056 }],
+                iceZones: [],
+                points: [
+                    [0, 6, 220], [0, 12, 100], [0, 18, -20],
+                    [0, 14, -150], [0, 8, -280]
+                ]
+            },
+            {
+                id: 'desert_4',
+                name: 'Desert 4',
+                tier: 'Desert',
+                theme: 'canyon',
+                roadWidth: 15.5,
+                medals: { bronze: 42000, silver: 34000, gold: 27500, author: 23000 },
+                checkpoints: [0.28, 0.64],
+                boosts: [0.15, 0.52, 0.82],
+                rings: [0.38, 0.70],
+                jumps: [{ t: 0.56, launchVy: 20, gap: 0.050 }],
+                iceZones: [],
+                points: [
+                    [-180, 4, 140], [-180, 8, 20], [-150, 14, -80],
+                    [-60, 20, -130], [60, 22, -130], [170, 16, -90],
+                    [260, 10, -50]
+                ]
+            },
+            {
+                id: 'desert_5',
+                name: 'Desert 5',
+                tier: 'Desert',
+                theme: 'volcanic',
+                roadWidth: 16,
+                medals: { bronze: 50000, silver: 41000, gold: 34500, author: 30500 },
+                checkpoints: [0.28, 0.64],
+                boosts: [0.16, 0.48, 0.82],
+                rings: [0.34, 0.68],
+                jumps: [{ t: 0.50, launchVy: 21, gap: 0.052 }],
+                iceZones: [],
+                points: [
+                    [-215, 8, -45], [-140, 8, -45], [-105, 10, -15],
+                    [-105, 12, 15], [-140, 12, 45], [-205, 12, 45],
+                    [-205, 10, 0], [-60, 12, 0], [105, 14, 0],
+                    [135, 12, -55], [205, 10, -55], [240, 8, -20],
+                    [240, 6, 20], [205, 6, 55], [130, 6, 55]
+                ]
+            }
+        ];
+
+        /**
+         * ============================================================================
+         * 3. THREE.JS SCENE, RENDERER & PROCEDURAL TEXTURES
+         * ============================================================================
+         */
+        const container = document.getElementById('game-canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x38bdf8);
+        scene.fog = new THREE.FogExp2(0x38bdf8, 0.0014);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 1800);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+        dirLight.position.set(120, 220, 140);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 700;
+        const shadowBound = 280;
+        dirLight.shadow.camera.left = -shadowBound;
+        dirLight.shadow.camera.right = shadowBound;
+        dirLight.shadow.camera.top = shadowBound;
+        dirLight.shadow.camera.bottom = -shadowBound;
+        scene.add(dirLight);
+
+        function createRoadTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+
+            // Base asphalt slate
+            ctx.fillStyle = '#293241';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Subtle asphalt aggregate grain
+            for (let i = 0; i < 6500; i++) {
+                const gx = Math.random() * 512;
+                const gy = Math.random() * 512;
+                const shade = Math.random() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)';
+                ctx.fillStyle = shade;
+                ctx.fillRect(gx, gy, 2, 2);
+            }
+
+            // Subtle racing-line tire wear tracks
+            const leftGroove = ctx.createLinearGradient(90, 0, 190, 0);
+            leftGroove.addColorStop(0, 'rgba(15,23,42,0)');
+            leftGroove.addColorStop(0.5, 'rgba(15,23,42,0.28)');
+            leftGroove.addColorStop(1, 'rgba(15,23,42,0)');
+            ctx.fillStyle = leftGroove;
+            ctx.fillRect(90, 0, 100, 512);
+
+            const rightGroove = ctx.createLinearGradient(322, 0, 422, 0);
+            rightGroove.addColorStop(0, 'rgba(15,23,42,0)');
+            rightGroove.addColorStop(0.5, 'rgba(15,23,42,0.28)');
+            rightGroove.addColorStop(1, 'rgba(15,23,42,0)');
+            ctx.fillStyle = rightGroove;
+            ctx.fillRect(322, 0, 100, 512);
+
+            // Crisp outer white shoulder lines
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(14, 0, 12, 512);
+            ctx.fillRect(486, 0, 12, 512);
+
+            // Center dashed divider
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+            ctx.fillRect(251, 32, 10, 160);
+            ctx.fillRect(251, 288, 10, 160);
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        function createKerbTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(0, 0, 64, 64);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 64, 64, 64);
+            // Subtle bevel highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.18)';
+            ctx.fillRect(0, 0, 10, 128);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        function createRailTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, 128, 128);
+            // High-contrast orange/white chevron warning stripe along upper beam
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(0, 12, 128, 36);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 62, 128, 14);
+            // Metallic seam lines
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, 128, 6);
+            ctx.fillRect(0, 118, 128, 10);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = 8;
+            return tex;
+        }
+
+        function createCheckerTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            const size = 16;
+            for (let y = 0; y < 8; y++) {
+                for (let x = 0; x < 8; x++) {
+                    ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#0f172a';
+                    ctx.fillRect(x * size, y * size, size, size);
+                }
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createBoostTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(64, 16);
+            ctx.lineTo(112, 74);
+            ctx.lineTo(86, 74);
+            ctx.lineTo(64, 48);
+            ctx.lineTo(42, 74);
+            ctx.lineTo(16, 74);
+            ctx.closePath();
+            ctx.fill();
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        const textures = {
+            road: createRoadTexture(),
+            kerb: createKerbTexture(),
+            rail: createRailTexture(),
+            checker: createCheckerTexture(),
+            boost: createBoostTexture()
+        };
+
+        /**
+         * ============================================================================
+         * 4. PHYSICS CONFIGURATION & IN-MEMORY GAME STATE
+         * ============================================================================
+         */
+        const PHYSICS_CONFIG = {
+            maxSpeed: 84,
+            reverseMaxSpeed: 28,
+            acceleration: 34,
+            braking: 58,
+            coastFriction: 0.985,
+            gripLateral: 0.72,
+            driftLateral: 0.952,
+            turnRate: 1.85,
+            highSpeedSteerFloor: 0.58,
+            driftTurnMult: 2.45,
+            railFriction: 0.992,
+            wheelRadius: 0.48
+        };
+
+        // In-memory store for Personal Bests, Splits, and Ghosts
+        const MEMORY_RECORDS = {};
+
+        const GAME = {
+            screen: 'MENU', // 'MENU', 'DRIVE', 'FINISH'
+            activeTierFilter: 'ALL',
+            currentTrackIdx: 0,
+            raceTimeMs: 0,
+            countdownTimer: 0,
+            isRacing: false,
+            boostTimer: 0,
+            isDrifting: false,
+            isOffRoad: false,
+            nextCpIdx: 0,
+            currentSplits: [],
+            pbData: null,
+            ghostEnabled: true,
+            cameraMode: 0, // 0: Chase, 1: Hood/Close, 2: High Far
+            currentGhostFrames: [],
+            ghostRecordTimer: 0,
+            keys: { w: false, a: false, s: false, d: false, space: false }
+        };
+
+        const CAMERA_MODES = [
+            { name: 'Chase', dist: 10.5, height: 4.4, lookAhead: 8 },
+            { name: 'Close', dist: 6.2, height: 2.6, lookAhead: 12 },
+            { name: 'Far', dist: 16.5, height: 7.5, lookAhead: 6 }
+        ];
+
+        const carState = {
+            pos: new THREE.Vector3(0, 2, 0),
+            vel: new THREE.Vector3(0, 0, 0),
+            vy: 0,
+            isAirborne: false,
+            yaw: 0,
+            steerAngle: 0,
+            speed: 0
+        };
+
+        /**
+         * ============================================================================
+         * 5. CAR, GHOST, SKID MARKS & PARTICLE POOLS
+         * ============================================================================
+         */
+        function buildCarMesh(isGhost = false) {
+            const group = new THREE.Group();
+
+            const bodyMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.24, metalness: 0.35 });
+
+            const secondaryMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.3 })
+                : new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 });
+
+            const carbonMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.3 })
+                : new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.3 });
+
+            const glassMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.85 });
+
+            // Main lower tub & floor pan
+            const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.38, 4.35), carbonMat);
+            lowerTub.position.set(0, 0.42, 0);
+            lowerTub.castShadow = !isGhost;
+            group.add(lowerTub);
+
+            // Sculpted central fuselage
+            const mainBody = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.46, 3.95), bodyMat);
+            mainBody.position.set(0, 0.72, 0.1);
+            mainBody.castShadow = !isGhost;
+            group.add(mainBody);
+
+            // Sloped aerodynamic front nose & hood stripe
+            const noseCone = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.32, 1.25), bodyMat);
+            noseCone.position.set(0, 0.62, -1.85);
+            noseCone.rotation.x = 0.16;
+            noseCone.castShadow = !isGhost;
+            group.add(noseCone);
+
+            const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 2.2), secondaryMat);
+            hoodStripe.position.set(0, 0.96, -1.15);
+            hoodStripe.rotation.x = 0.06;
+            group.add(hoodStripe);
+
+            // Carbon front splitter & side aero skirts
+            const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.09, 0.65), carbonMat);
+            splitter.position.set(0, 0.31, -2.25);
+            group.add(splitter);
+
+            const skirtL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 2.15), carbonMat);
+            skirtL.position.set(-1.06, 0.42, 0);
+            group.add(skirtL);
+
+            const skirtR = skirtL.clone();
+            skirtR.position.x = 1.06;
+            group.add(skirtR);
+
+            // Wheel arch fenders & sculpted side air-intake pods
+            const fenderGeo = new THREE.BoxGeometry(0.42, 0.44, 1.15);
+            [
+                [-0.95, 0.68, -1.35],
+                [0.95, 0.68, -1.35],
+                [-0.98, 0.72, 1.35],
+                [0.98, 0.72, 1.35]
+            ].forEach(pos => {
+                const fender = new THREE.Mesh(fenderGeo, bodyMat);
+                fender.position.set(pos[0], pos[1], pos[2]);
+                fender.castShadow = !isGhost;
+                group.add(fender);
+            });
+
+            // Canopy / Cockpit with angled windshield & roof scoop
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.48, 1.85), glassMat);
+            cabin.position.set(0, 1.12, 0.18);
+            cabin.castShadow = !isGhost;
+            group.add(cabin);
+
+            const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 1.25), bodyMat);
+            roofCap.position.set(0, 1.37, 0.28);
+            group.add(roofCap);
+
+            const roofScoop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.65), carbonMat);
+            roofScoop.position.set(0, 1.45, 0.45);
+            group.add(roofScoop);
+
+            // Rear engine deck & GT wing with endplates
+            const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 1.1), carbonMat);
+            rearDeck.position.set(0, 0.96, 1.5);
+            group.add(rearDeck);
+
+            const wing = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.1, 0.44), bodyMat);
+            wing.position.set(0, 1.34, 1.92);
+            wing.rotation.x = -0.08;
+            wing.castShadow = !isGhost;
+            group.add(wing);
+
+            const endplateGeo = new THREE.BoxGeometry(0.08, 0.34, 0.56);
+            const endplateL = new THREE.Mesh(endplateGeo, carbonMat);
+            endplateL.position.set(-1.14, 1.34, 1.92);
+            group.add(endplateL);
+
+            const endplateR = endplateL.clone();
+            endplateR.position.x = 1.14;
+            group.add(endplateR);
+
+            const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.38, 0.26), carbonMat);
+            strutL.position.set(-0.62, 1.14, 1.9);
+            group.add(strutL);
+
+            const strutR = strutL.clone();
+            strutR.position.x = 0.62;
+            group.add(strutR);
+
+            // Headlights, Taillights & Rear Diffuser Fins
+            if (!isGhost) {
+                const headMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+                const headL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.08), headMat);
+                headL.position.set(-0.62, 0.64, -2.46);
+                group.add(headL);
+
+                const headR = headL.clone();
+                headR.position.x = 0.62;
+                group.add(headR);
+
+                const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+                const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 0.08), tailMat);
+                tailBar.position.set(0, 0.78, 2.18);
+                group.add(tailBar);
+
+                for (let f = -0.6; f <= 0.6; f += 0.4) {
+                    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.32), carbonMat);
+                    fin.position.set(f, 0.36, 2.12);
+                    group.add(fin);
+                }
+            }
+
+            // Detailed Tires + Metallic Alloy Rims
+            const wheels = [];
+            const tireGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.4, 20);
+            tireGeo.rotateZ(Math.PI / 2);
+            const rimGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.42, 12);
+            rimGeo.rotateZ(Math.PI / 2);
+            const hubGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.44, 8);
+            hubGeo.rotateZ(Math.PI / 2);
+
+            const wheelMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+            const rimMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.75 });
+
+            const hubMat = isGhost
+                ? rimMat
+                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.3 });
+
+            const wheelOffsets = [
+                [-1.12, 0.48, -1.35],
+                [1.12, 0.48, -1.35],
+                [-1.15, 0.48, 1.35],
+                [1.15, 0.48, 1.35]
+            ];
+
+            wheelOffsets.forEach(off => {
+                const wheelPivot = new THREE.Group();
+                wheelPivot.position.set(off[0], off[1], off[2]);
+
+                const tire = new THREE.Mesh(tireGeo, wheelMat);
+                tire.castShadow = !isGhost;
+                wheelPivot.add(tire);
+
+                const rim = new THREE.Mesh(rimGeo, rimMat);
+                wheelPivot.add(rim);
+
+                const hub = new THREE.Mesh(hubGeo, hubMat);
+                wheelPivot.add(hub);
+
+                group.add(wheelPivot);
+                wheels.push(wheelPivot);
+            });
+
+            let thrusterMesh = null;
+            if (!isGhost) {
+                thrusterMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.05, 0.18, 0.28),
+                    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+                );
+                thrusterMesh.position.set(0, 0.54, 2.22);
+                thrusterMesh.visible = false;
+                group.add(thrusterMesh);
+            }
+
+            scene.add(group);
+            const carScale = 1.18;
+            group.scale.set(carScale, carScale, carScale);
+            return { group, wheels, thrusterMesh };
+        }
+
+        const playerCar = buildCarMesh(false);
+        const ghostCar = buildCarMesh(true);
+        ghostCar.group.visible = false;
+
+        // Smoke & Spark Particle Pool
+        const particlePool = [];
+        const particleGeo = new THREE.BoxGeometry(0.4, 0.4, 0.4);
+        for (let i = 0; i < 60; i++) {
+            const p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.5 }));
+            p.visible = false;
+            p.userData = { life: 0, vy: 1.4 };
+            scene.add(p);
+            particlePool.push(p);
+        }
+        let particleIdx = 0;
+
+        function spawnParticle(pos, colorHex = 0xf8fafc, vy = 1.4, scale = 0.6) {
+            const p = particlePool[particleIdx];
+            particleIdx = (particleIdx + 1) % particlePool.length;
+            p.position.copy(pos);
+            p.position.x += (Math.random() - 0.5) * 0.35;
+            p.position.z += (Math.random() - 0.5) * 0.35;
+            p.material.color.setHex(colorHex);
+            p.material.opacity = 0.65;
+            p.scale.setScalar(scale);
+            p.userData.life = 0.42;
+            p.userData.vy = vy;
+            p.visible = true;
+        }
+
+        function updateParticles(dt) {
+            for (let i = 0; i < particlePool.length; i++) {
+                const p = particlePool[i];
+                if (!p.visible) continue;
+                p.userData.life -= dt;
+                if (p.userData.life <= 0) {
+                    p.visible = false;
+                } else {
+                    p.position.y += dt * p.userData.vy;
+                    p.scale.addScalar(dt * 1.4);
+                    p.material.opacity = p.userData.life * 1.3;
+                }
+            }
+        }
+
+        // Persistent Tire Skid Mark Pool
+        const skidPool = [];
+        const skidGeo = new THREE.PlaneGeometry(0.45, 1.35);
+        skidGeo.rotateX(-Math.PI / 2);
+        const skidMat = new THREE.MeshBasicMaterial({ color: 0x090d16, transparent: true, opacity: 0.42, depthWrite: false });
+        for (let i = 0; i < 260; i++) {
+            const s = new THREE.Mesh(skidGeo, skidMat);
+            s.visible = false;
+            scene.add(s);
+            skidPool.push(s);
+        }
+        let skidIdx = 0;
+
+        function placeSkidMark(pos, yaw) {
+            const s = skidPool[skidIdx];
+            skidIdx = (skidIdx + 1) % skidPool.length;
+            s.position.copy(pos);
+            s.position.y += 0.04;
+            s.rotation.y = yaw;
+            s.visible = true;
+        }
+
+        function clearSkidMarks() {
+            for (let i = 0; i < skidPool.length; i++) {
+                skidPool[i].visible = false;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. TRACK GEOMETRY & DISTINCT ENVIRONMENT THEMES
+         * ============================================================================
+         */
+        const trackGroup = new THREE.Group();
+        const envGroup = new THREE.Group();
+        scene.add(trackGroup);
+        scene.add(envGroup);
+
+        let activeTrackData = {
+            frames: [],
+            roadWidth: 16,
+            checkpoints: [],
+            boosts: [],
+            rings: [],
+            jumps: [],
+            iceZones: [],
+            finishFrame: null
+        };
+
+        function clearGroup(grp) {
+            while (grp.children.length > 0) {
+                const obj = grp.children[0];
+                grp.remove(obj);
+                if (obj.geometry) obj.geometry.dispose();
+            }
+        }
+
+        function rebuildEnvironmentBackdrop(sampledFrames, theme) {
+            clearGroup(envGroup);
+
+            const themes = {
+                beach: { sky: 0x38bdf8, fog: 0x7dd3fc, ground: 0xfde047, water: 0x0284c7 },
+                canyon: { sky: 0xfb923c, fog: 0xfdba74, ground: 0xc2410c, water: null },
+                neon: { sky: 0x090d16, fog: 0x0f172a, ground: 0x020617, water: null },
+                alpine: { sky: 0xbae6fd, fog: 0xe0f2fe, ground: 0xf8fafc, water: null },
+                desert: { sky: 0xfef08a, fog: 0xfde047, ground: 0xeab308, water: null },
+                volcanic: { sky: 0x1c1917, fog: 0x292524, ground: 0x18181b, water: 0xea580c }
+            };
+
+            const cfg = themes[theme] || themes.beach;
+            scene.background = new THREE.Color(cfg.sky);
+            scene.fog = new THREE.FogExp2(cfg.fog, theme === 'neon' ? 0.0018 : 0.0012);
+
+            const groundGeo = new THREE.PlaneGeometry(3200, 3200);
+            groundGeo.rotateX(-Math.PI / 2);
+            const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ color: cfg.ground, roughness: 0.9 }));
+            groundMesh.position.y = -4;
+            groundMesh.receiveShadow = true;
+            envGroup.add(groundMesh);
+
+            if (cfg.water) {
+                const waterGeo = new THREE.PlaneGeometry(3200, 3200);
+                waterGeo.rotateX(-Math.PI / 2);
+                const waterMat = theme === 'volcanic'
+                    ? new THREE.MeshBasicMaterial({ color: cfg.water })
+                    : new THREE.MeshStandardMaterial({ color: cfg.water, roughness: 0.25, metalness: 0.1 });
+                const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+                waterMesh.position.set(600, -3.2, -200);
+                envGroup.add(waterMesh);
+            }
+
+            function isFarFromTrack(x, z, minDist = 38) {
+                for (let i = 0; i < sampledFrames.length; i += 4) {
+                    const p = sampledFrames[i].pos;
+                    if (Math.hypot(p.x - x, p.z - z) < minDist) return false;
+                }
+                return true;
+            }
+
+            const propCount = 130;
+            for (let i = 0; i < propCount; i++) {
+                const angle = (i / propCount) * Math.PI * 2 + (Math.random() * 0.2);
+                const radius = 65 + Math.random() * 480;
+                const x = Math.cos(angle) * radius + 60;
+                const z = Math.sin(angle) * radius - 160;
+
+                if (!isFarFromTrack(x, z, 40)) continue;
+
+                if (theme === 'beach') {
+                    const trunk = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.45, 0.75, 11, 6),
+                        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+                    );
+                    trunk.position.set(x, 1.5, z);
+                    trunk.rotation.z = (Math.random() - 0.5) * 0.25;
+                    envGroup.add(trunk);
+
+                    const leaves = new THREE.Mesh(
+                        new THREE.ConeGeometry(4.2, 3.2, 6),
+                        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 })
+                    );
+                    leaves.position.set(x, 7.2, z);
+                    envGroup.add(leaves);
+                } else if (theme === 'canyon') {
+                    if (i % 2 === 0) {
+                        const h = 18 + Math.random() * 38;
+                        const w = 16 + Math.random() * 24;
+                        const mesa = new THREE.Mesh(
+                            new THREE.CylinderGeometry(w * 0.7, w, h, 7),
+                            new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.95 })
+                        );
+                        mesa.position.set(x, h / 2 - 4, z);
+                        envGroup.add(mesa);
+                    } else {
+                        const cactus = new THREE.Mesh(
+                            new THREE.CylinderGeometry(0.6, 0.6, 7, 6),
+                            new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })
+                        );
+                        cactus.position.set(x, -0.5, z);
+                        envGroup.add(cactus);
+                    }
+                } else if (theme === 'neon') {
+                    const h = 35 + Math.random() * 95;
+                    const w = 14 + Math.random() * 18;
+                    const bldg = new THREE.Mesh(
+                        new THREE.BoxGeometry(w, h, w),
+                        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.6 })
+                    );
+                    bldg.position.set(x, h / 2 - 4, z);
+                    envGroup.add(bldg);
+
+                    const neonColor = i % 2 === 0 ? 0x38bdf8 : 0xf43f5e;
+                    const strip = new THREE.Mesh(
+                        new THREE.BoxGeometry(w + 0.4, 1.4, w + 0.4),
+                        new THREE.MeshBasicMaterial({ color: neonColor })
+                    );
+                    strip.position.set(x, h - 10, z);
+                    envGroup.add(strip);
+                } else if (theme === 'alpine') {
+                    if (i % 3 === 0) {
+                        const h = 45 + Math.random() * 75;
+                        const r = 28 + Math.random() * 35;
+                        const peak = new THREE.Mesh(
+                            new THREE.ConeGeometry(r, h, 6),
+                            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 })
+                        );
+                        peak.position.set(x, h / 2 - 4, z);
+                        envGroup.add(peak);
+                    } else {
+                        const pine = new THREE.Mesh(
+                            new THREE.ConeGeometry(3.8, 13, 6),
+                            new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.8 })
+                        );
+                        pine.position.set(x, 2.5, z);
+                        envGroup.add(pine);
+                    }
+                } else if (theme === 'desert') {
+                    const h = 22 + Math.random() * 42;
+                    const r = 24 + Math.random() * 30;
+                    const pyramid = new THREE.Mesh(
+                        new THREE.ConeGeometry(r, h, 4),
+                        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.9 })
+                    );
+                    pyramid.position.set(x, h / 2 - 4, z);
+                    envGroup.add(pyramid);
+                } else if (theme === 'volcanic') {
+                    const h = 25 + Math.random() * 65;
+                    const r = 10 + Math.random() * 18;
+                    const spire = new THREE.Mesh(
+                        new THREE.ConeGeometry(r, h, 5),
+                        new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.95 })
+                    );
+                    spire.position.set(x, h / 2 - 4, z);
+                    envGroup.add(spire);
+                }
+            }
+        }
+
+        function buildTrackMesh(trackObj) {
+            clearGroup(trackGroup);
+            clearSkidMarks();
+
+            const scaledWidth = trackObj.roadWidth * 1.35;
+            const controlPts = trackObj.points.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+            // Smooth catmullrom spline (0.55 tension) creates sweeping, gradual turns instead of sharp 90° corners
+            const curve = new THREE.CatmullRomCurve3(controlPts, false, 'catmullrom', 0.55);
+
+            const segments = 520;
+            const halfW = scaledWidth * 0.5;
+            const kerbW = 1.25;
+            const railH = 1.35;
+            const railThick = 0.85;
+            const deckDepth = 1.6;
+
+            // Precompute open-air gap ranges right after each jump ramp
+            const jumpList = trackObj.jumps || [];
+            const gapRanges = jumpList.map(jCfg => ({
+                start: jCfg.t + 0.008,
+                end: jCfg.t + (jCfg.gap || 0.048)
+            }));
+
+            function isInJumpGap(tVal) {
+                for (let g = 0; g < gapRanges.length; g++) {
+                    if (tVal >= gapRanges[g].start && tVal <= gapRanges[g].end) return true;
+                }
+                return false;
+            }
+
+            const sampledFrames = [];
+            for (let i = 0; i <= segments; i++) {
+                const t = i / segments;
+                const pos = curve.getPointAt(t);
+                const tangent = curve.getTangentAt(t).normalize();
+                const up = new THREE.Vector3(0, 1, 0);
+                const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+                sampledFrames.push({ t, pos, tangent, right, up, isGap: isInJumpGap(t) });
+            }
+
+            // 1. Main Asphalt Surface + Rumble Kerb Strips
+            const roadPositions = [];
+            const roadUVs = [];
+            const roadIndices = [];
+
+            const kerbPositions = [];
+            const kerbUVs = [];
+            const kerbIndices = [];
+
+            // 2. 3D Guardrail Walls, Top Caps & Underside Deck
+            const wallPositions = [];
+            const wallUVs = [];
+            const wallIndices = [];
+
+            const capPositions = [];
+            const capIndices = [];
+
+            for (let i = 0; i <= segments; i++) {
+                const f = sampledFrames[i];
+                const vCoord = f.t * 68;
+                const kerbV = f.t * 145;
+
+                // Inner asphalt bounds (inside the kerbs)
+                const innerHalf = halfW - kerbW;
+                const lInner = f.pos.clone().addScaledVector(f.right, -innerHalf);
+                const rInner = f.pos.clone().addScaledVector(f.right, innerHalf);
+
+                // Outer road edge (base of guardrails)
+                const lEdge = f.pos.clone().addScaledVector(f.right, -halfW);
+                const rEdge = f.pos.clone().addScaledVector(f.right, halfW);
+
+                // Asphalt vertices
+                roadPositions.push(lInner.x, lInner.y, lInner.z);
+                roadPositions.push(rInner.x, rInner.y, rInner.z);
+                roadUVs.push(0, vCoord, 1, vCoord);
+
+                // Left & Right Rumble Kerb vertices (slightly raised +0.025)
+                kerbPositions.push(
+                    lEdge.x, lEdge.y + 0.025, lEdge.z,
+                    lInner.x, lInner.y + 0.015, lInner.z,
+                    rInner.x, rInner.y + 0.015, rInner.z,
+                    rEdge.x, rEdge.y + 0.025, rEdge.z
+                );
+                kerbUVs.push(
+                    0, kerbV, 1, kerbV,
+                    0, kerbV, 1, kerbV
+                );
+
+                // Guardrail Inner & Outer Faces
+                const lOut = lEdge.clone().addScaledVector(f.right, -railThick);
+                const rOut = rEdge.clone().addScaledVector(f.right, railThick);
+
+                wallPositions.push(
+                    lEdge.x, lEdge.y, lEdge.z,
+                    lEdge.x, lEdge.y + railH, lEdge.z,
+                    rEdge.x, rEdge.y, rEdge.z,
+                    rEdge.x, rEdge.y + railH, rEdge.z,
+                    lOut.x, lOut.y - deckDepth, lOut.z,
+                    lOut.x, lOut.y + railH, lOut.z,
+                    rOut.x, rOut.y - deckDepth, rOut.z,
+                    rOut.x, rOut.y + railH, rOut.z
+                );
+                wallUVs.push(
+                    0, vCoord, 1, vCoord,
+                    0, vCoord, 1, vCoord,
+                    0, vCoord, 1, vCoord,
+                    0, vCoord, 1, vCoord
+                );
+
+                // Guardrail Top Cap & Track Underside Belly Pan
+                capPositions.push(
+                    lEdge.x, lEdge.y + railH, lEdge.z,
+                    lOut.x, lOut.y + railH, lOut.z,
+                    rEdge.x, rEdge.y + railH, rEdge.z,
+                    rOut.x, rOut.y + railH, rOut.z,
+                    lOut.x, lOut.y - deckDepth, lOut.z,
+                    rOut.x, rOut.y - deckDepth, rOut.z
+                );
+
+                // Skip connecting geometry inside open-air jump gaps so there is no track beneath jumps
+                if (i < segments && !sampledFrames[i].isGap && !sampledFrames[i + 1].isGap) {
+                    const idx = i * 2;
+                    roadIndices.push(idx, idx + 1, idx + 2, idx + 1, idx + 3, idx + 2);
+
+                    const kIdx = i * 4;
+                    kerbIndices.push(
+                        kIdx, kIdx + 1, kIdx + 4, kIdx + 1, kIdx + 5, kIdx + 4,
+                        kIdx + 2, kIdx + 3, kIdx + 6, kIdx + 3, kIdx + 7, kIdx + 6
+                    );
+
+                    const wIdx = i * 8;
+                    // Inner walls
+                    wallIndices.push(
+                        wIdx, wIdx + 8, wIdx + 1, wIdx + 1, wIdx + 8, wIdx + 9,
+                        wIdx + 2, wIdx + 3, wIdx + 10, wIdx + 3, wIdx + 11, wIdx + 10
+                    );
+                    // Outer walls
+                    wallIndices.push(
+                        wIdx + 4, wIdx + 5, wIdx + 12, wIdx + 5, wIdx + 13, wIdx + 12,
+                        wIdx + 6, wIdx + 14, wIdx + 7, wIdx + 7, wIdx + 14, wIdx + 15
+                    );
+
+                    const cIdx = i * 6;
+                    // Left top rail cap
+                    capIndices.push(cIdx, cIdx + 1, cIdx + 6, cIdx + 1, cIdx + 7, cIdx + 6);
+                    // Right top rail cap
+                    capIndices.push(cIdx + 2, cIdx + 8, cIdx + 3, cIdx + 3, cIdx + 8, cIdx + 9);
+                    // Track underside belly
+                    capIndices.push(cIdx + 4, cIdx + 10, cIdx + 5, cIdx + 5, cIdx + 10, cIdx + 11);
+                }
+            }
+
+            const roadGeo = new THREE.BufferGeometry();
+            roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions, 3));
+            roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUVs, 2));
+            roadGeo.setIndex(roadIndices);
+            roadGeo.computeVertexNormals();
+            const roadMesh = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({
+                map: textures.road,
+                roughness: 0.78,
+                metalness: 0.06,
+                side: THREE.DoubleSide
+            }));
+            roadMesh.receiveShadow = true;
+            trackGroup.add(roadMesh);
+
+            const kerbGeo = new THREE.BufferGeometry();
+            kerbGeo.setAttribute('position', new THREE.Float32BufferAttribute(kerbPositions, 3));
+            kerbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(kerbUVs, 2));
+            kerbGeo.setIndex(kerbIndices);
+            kerbGeo.computeVertexNormals();
+            const kerbMesh = new THREE.Mesh(kerbGeo, new THREE.MeshStandardMaterial({
+                map: textures.kerb,
+                roughness: 0.6,
+                side: THREE.DoubleSide
+            }));
+            kerbMesh.receiveShadow = true;
+            trackGroup.add(kerbMesh);
+
+            const wallGeo = new THREE.BufferGeometry();
+            wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPositions, 3));
+            wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUVs, 2));
+            wallGeo.setIndex(wallIndices);
+            wallGeo.computeVertexNormals();
+            const wallMesh = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({
+                map: textures.rail,
+                roughness: 0.45,
+                metalness: 0.25,
+                side: THREE.DoubleSide
+            }));
+            wallMesh.castShadow = true;
+            wallMesh.receiveShadow = true;
+            trackGroup.add(wallMesh);
+
+            const capGeo = new THREE.BufferGeometry();
+            capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPositions, 3));
+            capGeo.setIndex(capIndices);
+            capGeo.computeVertexNormals();
+            const capMesh = new THREE.Mesh(capGeo, new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                roughness: 0.5,
+                metalness: 0.4,
+                side: THREE.DoubleSide
+            }));
+            trackGroup.add(capMesh);
+
+            function addArch(frame, isFinish) {
+                const archGroup = new THREE.Group();
+                archGroup.position.copy(frame.pos);
+                archGroup.rotation.y = Math.atan2(-frame.tangent.x, -frame.tangent.z);
+
+                const pillarMat = new THREE.MeshStandardMaterial({ color: isFinish ? 0xf97316 : 0x38bdf8, roughness: 0.4 });
+                const pL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 7.5, 1.1), pillarMat);
+                pL.position.set(-halfW - 0.6, 3.75, 0);
+                archGroup.add(pL);
+
+                const pR = pL.clone();
+                pR.position.x = halfW + 0.6;
+                archGroup.add(pR);
+
+                const bannerMat = isFinish
+                    ? new THREE.MeshBasicMaterial({ map: textures.checker })
+                    : new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+                const banner = new THREE.Mesh(new THREE.BoxGeometry(scaledWidth + 2.4, 1.35, 0.9), bannerMat);
+                banner.position.set(0, 7.2, 0);
+                archGroup.add(banner);
+
+                trackGroup.add(archGroup);
+                return banner;
+            }
+
+            addArch(sampledFrames[2], true);
+
+            const finishIdx = segments - 6;
+            const finishFrame = sampledFrames[finishIdx];
+            addArch(finishFrame, true);
+
+            const cpObjects = [];
+            (trackObj.checkpoints || []).forEach(tVal => {
+                const fIdx = Math.floor(tVal * segments);
+                const f = sampledFrames[fIdx];
+                const bannerMesh = addArch(f, false);
+                cpObjects.push({ frame: f, mesh: bannerMesh, passed: false });
+            });
+
+            // PolyTrack Launch Ramps & Landing Thresholds (with open-air gap between them)
+            const jumpObjects = [];
+            jumpList.forEach(jCfg => {
+                const fIdx = Math.floor(jCfg.t * segments);
+                const f = sampledFrames[fIdx];
+                const rampGroup = new THREE.Group();
+                rampGroup.position.copy(f.pos);
+                rampGroup.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+
+                const rampMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(scaledWidth * 0.94, 1.45, 7.5),
+                    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.2 })
+                );
+                rampMesh.position.set(0, 0.5, 0);
+                rampMesh.rotation.x = 0.24;
+                rampGroup.add(rampMesh);
+
+                const chevronStrip = new THREE.Mesh(
+                    new THREE.PlaneGeometry(scaledWidth * 0.78, 6.8),
+                    new THREE.MeshBasicMaterial({ map: textures.boost })
+                );
+                chevronStrip.position.set(0, 1.24, 0);
+                chevronStrip.rotation.x = -Math.PI / 2 + 0.24;
+                rampGroup.add(chevronStrip);
+
+                trackGroup.add(rampGroup);
+
+                // Add crisp landing threshold marker on the far side of the open-air gap
+                const landT = Math.min(0.98, jCfg.t + (jCfg.gap || 0.048) + 0.005);
+                const landFrame = sampledFrames[Math.floor(landT * segments)];
+                const landStrip = new THREE.Mesh(
+                    new THREE.PlaneGeometry(scaledWidth * 0.92, 3.2),
+                    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
+                );
+                landStrip.position.copy(landFrame.pos).add(new THREE.Vector3(0, 0.05, 0));
+                landStrip.rotation.order = 'YXZ';
+                landStrip.rotation.y = Math.atan2(-landFrame.tangent.x, -landFrame.tangent.z);
+                landStrip.rotation.x = -Math.PI / 2;
+                trackGroup.add(landStrip);
+
+                jumpObjects.push({ frame: f, launchVy: jCfg.launchVy || 19, cooldown: 0 });
+            });
+
+            const boostObjects = [];
+            (trackObj.boosts || []).forEach(tVal => {
+                const fIdx = Math.floor(tVal * segments);
+                const f = sampledFrames[fIdx];
+                const pad = new THREE.Mesh(
+                    new THREE.PlaneGeometry(scaledWidth * 0.5, 7.5),
+                    new THREE.MeshBasicMaterial({ map: textures.boost })
+                );
+                pad.position.copy(f.pos).add(new THREE.Vector3(0, 0.06, 0));
+                pad.rotation.order = 'YXZ';
+                pad.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+                pad.rotation.x = -Math.PI / 2;
+                trackGroup.add(pad);
+                boostObjects.push({ frame: f });
+            });
+
+            // Glowing Overhead Turbo Boost Rings
+            const ringObjects = [];
+            (trackObj.rings || []).forEach(tVal => {
+                const fIdx = Math.floor(tVal * segments);
+                const f = sampledFrames[fIdx];
+                const torus = new THREE.Mesh(
+                    new THREE.TorusGeometry(scaledWidth * 0.42, 0.45, 10, 28),
+                    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+                );
+                torus.position.copy(f.pos).add(new THREE.Vector3(0, scaledWidth * 0.34, 0));
+                torus.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+                trackGroup.add(torus);
+                ringObjects.push({ frame: f });
+            });
+
+            // Visual Translucent Ice Patches for Winter Ice Zones
+            const iceZones = trackObj.iceZones || [];
+            iceZones.forEach(iz => {
+                const startIdx = Math.floor(iz.start * segments);
+                const endIdx = Math.floor(iz.end * segments);
+                for (let k = startIdx; k < endIdx; k += 2) {
+                    const f = sampledFrames[k];
+                    const icePatch = new THREE.Mesh(
+                        new THREE.PlaneGeometry(scaledWidth * 0.9, 5.2),
+                        new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45 })
+                    );
+                    icePatch.position.copy(f.pos).add(new THREE.Vector3(0, 0.03, 0));
+                    icePatch.rotation.order = 'YXZ';
+                    icePatch.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+                    icePatch.rotation.x = -Math.PI / 2;
+                    trackGroup.add(icePatch);
+                }
+            });
+
+            activeTrackData = {
+                frames: sampledFrames,
+                roadWidth: scaledWidth,
+                checkpoints: cpObjects,
+                boosts: boostObjects,
+                rings: ringObjects,
+                jumps: jumpObjects,
+                iceZones,
+                finishFrame
+            };
+
+            rebuildEnvironmentBackdrop(sampledFrames, trackObj.theme);
+        }
+
+        /**
+         * ============================================================================
+         * 7. LIVE 2D MINIMAP RENDERER
+         * ============================================================================
+         */
+        const minimapCanvas = document.getElementById('minimap-canvas');
+        const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+
+        function renderMinimap() {
+            if (!minimapCtx || !activeTrackData.frames.length) return;
+            const w = minimapCanvas.width;
+            const h = minimapCanvas.height;
+            minimapCtx.clearRect(0, 0, w, h);
+
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            for (let i = 0; i < activeTrackData.frames.length; i += 4) {
+                const p = activeTrackData.frames[i].pos;
+                if (p.x < minX) minX = p.x;
+                if (p.x > maxX) maxX = p.x;
+                if (p.z < minZ) minZ = p.z;
+                if (p.z > maxZ) maxZ = p.z;
+            }
+
+            const spanX = Math.max(maxX - minX, 40);
+            const spanZ = Math.max(maxZ - minZ, 40);
+            const pad = 16;
+            const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+            const offsetX = (w - spanX * scale) * 0.5 - minX * scale;
+            const offsetZ = (h - spanZ * scale) * 0.5 - minZ * scale;
+
+            const toMapX = x => x * scale + offsetX;
+            const toMapY = z => z * scale + offsetZ;
+
+            // Draw Track Ribbon
+            minimapCtx.beginPath();
+            activeTrackData.frames.forEach((f, idx) => {
+                const mx = toMapX(f.pos.x);
+                const my = toMapY(f.pos.z);
+                if (idx === 0) minimapCtx.moveTo(mx, my);
+                else minimapCtx.lineTo(mx, my);
+            });
+            minimapCtx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+            minimapCtx.lineWidth = 5;
+            minimapCtx.lineCap = 'round';
+            minimapCtx.stroke();
+
+            // Draw Checkpoints
+            activeTrackData.checkpoints.forEach(cp => {
+                minimapCtx.fillStyle = cp.passed ? '#22c55e' : '#facc15';
+                minimapCtx.beginPath();
+                minimapCtx.arc(toMapX(cp.frame.pos.x), toMapY(cp.frame.pos.z), 3, 0, Math.PI * 2);
+                minimapCtx.fill();
+            });
+
+            // Draw Ghost Dot
+            if (ghostCar.group.visible) {
+                minimapCtx.fillStyle = '#38bdf8';
+                minimapCtx.beginPath();
+                minimapCtx.arc(toMapX(ghostCar.group.position.x), toMapY(ghostCar.group.position.z), 3.5, 0, Math.PI * 2);
+                minimapCtx.fill();
+            }
+
+            // Draw Player Arrow
+            const px = toMapX(carState.pos.x);
+            const py = toMapY(carState.pos.z);
+            minimapCtx.save();
+            minimapCtx.translate(px, py);
+            minimapCtx.rotate(-carState.yaw);
+            minimapCtx.fillStyle = '#f97316';
+            minimapCtx.beginPath();
+            minimapCtx.moveTo(0, -6);
+            minimapCtx.lineTo(4.5, 5);
+            minimapCtx.lineTo(0, 2.5);
+            minimapCtx.lineTo(-4.5, 5);
+            minimapCtx.closePath();
+            minimapCtx.fill();
+            minimapCtx.restore();
+        }
+
+        /**
+         * ============================================================================
+         * 8. SCREEN MANAGEMENT, MEDALS, TIME FORMATTING & TRACK BUILDER
+         * ============================================================================
+         */
+        function formatTimeMs(ms) {
+            if (!isFinite(ms) || ms < 0) return '--:--.---';
+            const totalSeconds = Math.floor(ms / 1000);
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            const millis = Math.floor(ms % 1000);
+            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
+        }
+
+        function getEarnedMedal(trackObj, timeMs) {
+            if (!trackObj || !trackObj.medals || !isFinite(timeMs)) return null;
+            if (timeMs <= trackObj.medals.author) {
+                return { label: 'AUTHOR', color: 'text-emerald-300', bg: 'bg-emerald-500/20 border-emerald-400/50' };
+            }
+            if (timeMs <= trackObj.medals.gold) {
+                return { label: 'GOLD', color: 'text-yellow-300', bg: 'bg-yellow-500/20 border-yellow-400/50' };
+            }
+            if (timeMs <= trackObj.medals.silver) {
+                return { label: 'SILVER', color: 'text-slate-200', bg: 'bg-slate-400/20 border-slate-300/50' };
+            }
+            if (timeMs <= trackObj.medals.bronze) {
+                return { label: 'BRONZE', color: 'text-amber-400', bg: 'bg-amber-600/20 border-amber-500/50' };
+            }
+            return null;
+        }
+
+        function setActiveScreen(screenName) {
+            GAME.screen = screenName;
+            document.getElementById('hud').style.display = screenName === 'DRIVE' ? 'flex' : 'none';
+            document.getElementById('main-menu').style.display = screenName === 'MENU' ? 'flex' : 'none';
+            document.getElementById('finish-screen').style.display = screenName === 'FINISH' ? 'flex' : 'none';
+
+            if (screenName === 'MENU') {
+                renderTrackMenu();
+            }
+        }
+
+        function drawTrackPreviewSvg(track) {
+            const pts = track.points;
+            if (!pts || pts.length < 2) return '';
+            let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+            pts.forEach(p => {
+                if (p[0] < minX) minX = p[0];
+                if (p[0] > maxX) maxX = p[0];
+                if (p[2] < minZ) minZ = p[2];
+                if (p[2] > maxZ) maxZ = p[2];
+            });
+            const spanX = Math.max(maxX - minX, 30);
+            const spanZ = Math.max(maxZ - minZ, 30);
+            const size = 56;
+            const pad = 8;
+            const scale = Math.min((size - pad * 2) / spanX, (size - pad * 2) / spanZ);
+            const offX = (size - spanX * scale) * 0.5 - minX * scale;
+            const offZ = (size - spanZ * scale) * 0.5 - minZ * scale;
+
+            const polyPts = pts.map(p => `${(p[0] * scale + offX).toFixed(1)},${(p[2] * scale + offZ).toFixed(1)}`).join(' ');
+            let strokeColor = '#34d399';
+            if (track.tier === 'Winter') strokeColor = '#7dd3fc';
+            if (track.tier === 'Desert') strokeColor = '#fde047';
+            if (track.tier === 'Custom') strokeColor = '#38bdf8';
+
+            return `
+                <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="shrink-0 rounded-xl bg-slate-950/90 border border-white/10 p-1">
+                    <polyline points="${polyPts}" fill="none" stroke="${strokeColor}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            `;
+        }
+
+        function renderTrackMenu() {
+            const listEl = document.getElementById('menu-track-list');
+            if (!listEl) return;
+            listEl.innerHTML = '';
+
+            // Count total earned medals across all tracks
+            let totalMedals = 0;
+            ALL_TRACKS.forEach(t => {
+                const rec = MEMORY_RECORDS[t.id];
+                if (rec) {
+                    if (rec.time <= t.medals.bronze) totalMedals++;
+                    if (rec.time <= t.medals.silver) totalMedals++;
+                    if (rec.time <= t.medals.gold) totalMedals++;
+                    if (rec.time <= t.medals.author) totalMedals++;
+                }
+            });
+            document.getElementById('menu-medal-counter').innerHTML = `🏆 Medals: <span class="text-amber-400">${totalMedals}</span> / ${ALL_TRACKS.length * 4}`;
+
+            ALL_TRACKS.forEach((track, idx) => {
+                if (GAME.activeTierFilter !== 'ALL' && track.tier !== GAME.activeTierFilter) return;
+
+                const btn = document.createElement('button');
+                btn.className = 'poly-btn bg-slate-800/85 hover:bg-slate-700/95 text-white font-bold p-3.5 rounded-2xl border border-white/10 text-left flex justify-between items-center w-full gap-3';
+
+                let tierColor = 'text-emerald-400';
+                if (track.tier === 'Summer') tierColor = 'text-emerald-400';
+                if (track.tier === 'Winter') tierColor = 'text-cyan-300';
+                if (track.tier === 'Desert') tierColor = 'text-amber-400';
+                if (track.tier === 'Custom') tierColor = 'text-sky-400';
+
+                const rec = MEMORY_RECORDS[track.id];
+                const pbText = rec ? formatTimeMs(rec.time) : '--:--.---';
+                const medal = rec ? getEarnedMedal(track, rec.time) : null;
+                const previewSvg = drawTrackPreviewSvg(track);
+
+                btn.innerHTML = `
+                    <div class="flex items-center gap-3 min-w-0">
+                        ${previewSvg}
+                        <div class="flex flex-col min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm sm:text-base font-extrabold truncate">${track.name}</span>
+                                ${medal ? `<span class="text-[10px] font-black px-2 py-0.5 rounded border ${medal.bg} ${medal.color}">${medal.label}</span>` : ''}
+                            </div>
+                            <div class="flex items-center gap-3 mt-1 text-[11px] text-slate-400 font-mono">
+                                <span>PB: <strong class="text-slate-200">${pbText}</strong></span>
+                                <span>Author: ${formatTimeMs(track.medals.author).slice(0, 7)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="shrink-0 text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-slate-950/60 border border-white/10 uppercase tracking-wider ${tierColor}">${track.tier}</span>
+                `;
+
+                btn.addEventListener('click', () => {
+                    audio.init();
+                    audio.playClick();
+                    selectTrack(idx);
+                    setActiveScreen('DRIVE');
+                });
+
+                listEl.appendChild(btn);
+            });
+        }
+
+        // Tier Filter Tabs
+        document.querySelectorAll('.tier-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                audio.init();
+                audio.playClick();
+                GAME.activeTierFilter = tab.dataset.tier;
+                document.querySelectorAll('.tier-tab').forEach(t => {
+                    t.className = 'tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-slate-300 hover:bg-slate-700';
+                });
+                tab.className = 'tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-orange-500 text-white';
+                renderTrackMenu();
+            });
+        });
+
+        // Custom Track Builder Logic
+        let editorNodes = [
+            { x: 210, y: 270 },
+            { x: 210, y: 190 },
+            { x: 110, y: 120 },
+            { x: 210, y: 50 },
+            { x: 320, y: 130 }
+        ];
+        const editorCanvas = document.getElementById('editor-canvas');
+        const editorCtx = editorCanvas.getContext('2d');
+
+        function drawEditorCanvas() {
+            const w = editorCanvas.width;
+            const h = editorCanvas.height;
+            editorCtx.clearRect(0, 0, w, h);
+
+            // Grid lines
+            editorCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+            editorCtx.lineWidth = 1;
+            for (let gx = 0; gx < w; gx += 30) {
+                editorCtx.beginPath(); editorCtx.moveTo(gx, 0); editorCtx.lineTo(gx, h); editorCtx.stroke();
+            }
+            for (let gy = 0; gy < h; gy += 30) {
+                editorCtx.beginPath(); editorCtx.moveTo(0, gy); editorCtx.lineTo(w, gy); editorCtx.stroke();
+            }
+
+            if (editorNodes.length >= 2) {
+                editorCtx.beginPath();
+                editorCtx.moveTo(editorNodes[0].x, editorNodes[0].y);
+                for (let i = 1; i < editorNodes.length; i++) {
+                    editorCtx.lineTo(editorNodes[i].x, editorNodes[i].y);
+                }
+                editorCtx.strokeStyle = '#38bdf8';
+                editorCtx.lineWidth = 4;
+                editorCtx.stroke();
+            }
+
+            editorNodes.forEach((n, idx) => {
+                editorCtx.fillStyle = idx === 0 ? '#22c55e' : (idx === editorNodes.length - 1 ? '#f97316' : '#ffffff');
+                editorCtx.beginPath();
+                editorCtx.arc(n.x, n.y, 6, 0, Math.PI * 2);
+                editorCtx.fill();
+            });
+
+            document.getElementById('editor-node-count').textContent = `Nodes: ${editorNodes.length}`;
+        }
+
+        editorCanvas.addEventListener('click', (e) => {
+            const rect = editorCanvas.getBoundingClientRect();
+            const scaleX = editorCanvas.width / rect.width;
+            const scaleY = editorCanvas.height / rect.height;
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
+            editorNodes.push({ x, y });
+            drawEditorCanvas();
+        });
+
+        document.getElementById('btn-open-editor').addEventListener('click', () => {
+            audio.init();
+            audio.playClick();
+            document.getElementById('editor-modal').style.display = 'flex';
+            drawEditorCanvas();
+        });
+
+        document.getElementById('btn-close-editor').addEventListener('click', () => {
+            audio.playClick();
+            document.getElementById('editor-modal').style.display = 'none';
+        });
+
+        document.getElementById('btn-editor-undo').addEventListener('click', () => {
+            if (editorNodes.length > 2) {
+                editorNodes.pop();
+                drawEditorCanvas();
+            }
+        });
+
+        document.getElementById('btn-editor-clear').addEventListener('click', () => {
+            editorNodes = [{ x: 210, y: 270 }, { x: 210, y: 190 }];
+            drawEditorCanvas();
+        });
+
+        document.getElementById('btn-editor-race').addEventListener('click', () => {
+            if (editorNodes.length < 4) return;
+            audio.init();
+            audio.playClick();
+
+            const origin = editorNodes[0];
+            const pts3D = editorNodes.map((n, idx) => [
+                (n.x - origin.x) * 1.45,
+                3 + Math.sin(idx * 0.7) * 6,
+                (n.y - origin.y) * 1.45
+            ]);
+
+            const rawName = document.getElementById('editor-track-name').value.trim() || 'Custom Circuit';
+            const theme = document.getElementById('editor-theme-select').value;
+            const newTrack = {
+                id: 'custom_' + Date.now(),
+                name: rawName,
+                tier: 'Custom',
+                theme,
+                roadWidth: 15.5,
+                medals: { bronze: 55000, silver: 44000, gold: 35000, author: 31000 },
+                checkpoints: [0.33, 0.66],
+                boosts: [0.22, 0.75],
+                rings: [],
+                jumps: [],
+                iceZones: [],
+                points: pts3D
+            };
+
+            ALL_TRACKS.push(newTrack);
+            document.getElementById('editor-modal').style.display = 'none';
+            selectTrack(ALL_TRACKS.length - 1);
+            setActiveScreen('DRIVE');
+        });
+
+        function selectTrack(idx) {
+            GAME.currentTrackIdx = idx;
+            const trackObj = ALL_TRACKS[idx];
+            buildTrackMesh(trackObj);
+            GAME.pbData = MEMORY_RECORDS[trackObj.id] || null;
+            resetRace();
+        }
+
+        function resetRace() {
+            clearSkidMarks();
+            const startFrame = activeTrackData.frames[2];
+            carState.pos.copy(startFrame.pos);
+            carState.vel.set(0, 0, 0);
+            carState.vy = 0;
+            carState.isAirborne = false;
+            carState.yaw = Math.atan2(-startFrame.tangent.x, -startFrame.tangent.z);
+            carState.steerAngle = 0;
+            carState.speed = 0;
+
+            playerCar.group.position.copy(carState.pos);
+            playerCar.group.rotation.set(0, carState.yaw, 0);
+
+            GAME.raceTimeMs = 0;
+            GAME.countdownTimer = 1.6;
+            GAME.isRacing = false;
+            GAME.boostTimer = 0;
+            GAME.isDrifting = false;
+            GAME.isOffRoad = false;
+            GAME.nextCpIdx = 0;
+            GAME.currentSplits = [];
+            GAME.currentGhostFrames = [];
+            GAME.ghostRecordTimer = 0;
+
+            activeTrackData.checkpoints.forEach(cp => {
+                cp.passed = false;
+                cp.mesh.material.color.setHex(0xfacc15);
+            });
+
+            if (GAME.ghostEnabled && GAME.pbData && GAME.pbData.ghost && GAME.pbData.ghost.length > 0) {
+                const f0 = GAME.pbData.ghost[0];
+                ghostCar.group.position.set(f0.x, f0.y, f0.z);
+                ghostCar.group.rotation.y = f0.yaw;
+                ghostCar.group.visible = true;
+            } else {
+                ghostCar.group.visible = false;
+            }
+
+            document.getElementById('hud-split-delta').classList.add('hidden');
+            updateHUD();
+        }
+
+        function showSplitDelta(deltaMs) {
+            const el = document.getElementById('hud-split-delta');
+            const isAhead = deltaMs <= 0;
+            const sign = isAhead ? '-' : '+';
+            const absSec = (Math.abs(deltaMs) / 1000).toFixed(3);
+            el.textContent = `${sign}${absSec}s`;
+            el.className = `font-black text-base sm:text-xl tabular-nums px-2.5 py-0.5 rounded-lg bg-slate-950/90 border shadow-lg ${
+                isAhead ? 'text-emerald-400 border-emerald-400/40' : 'text-rose-400 border-rose-400/40'
+            }`;
+            el.classList.remove('hidden');
+            clearTimeout(el._hideTimer);
+            el._hideTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        }
+
+        function triggerFinish() {
+            if (GAME.screen !== 'DRIVE') return;
+            audio.playFinish();
+
+            const trackObj = ALL_TRACKS[GAME.currentTrackIdx];
+            const finalTime = GAME.raceTimeMs;
+            const prevPB = GAME.pbData ? GAME.pbData.time : Infinity;
+            const isNewPB = finalTime < prevPB;
+
+            if (isNewPB) {
+                const record = {
+                    time: finalTime,
+                    splits: [...GAME.currentSplits],
+                    ghost: [...GAME.currentGhostFrames]
+                };
+                MEMORY_RECORDS[trackObj.id] = record;
+                GAME.pbData = record;
+            }
+
+            const medal = getEarnedMedal(trackObj, finalTime);
+            const badgeEl = document.getElementById('finish-badge');
+            if (medal) {
+                badgeEl.textContent = `★ ${medal.label} MEDAL EARNED ★`;
+                badgeEl.className = `px-3.5 py-1 rounded-full border text-xs font-black uppercase tracking-widest mb-2 ${medal.bg} ${medal.color}`;
+            } else {
+                badgeEl.textContent = 'CIRCUIT COMPLETE';
+                badgeEl.className = 'px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-widest mb-2';
+            }
+
+            document.getElementById('finish-track-title').textContent = trackObj.name;
+            document.getElementById('finish-time').textContent = formatTimeMs(finalTime);
+            document.getElementById('finish-pb-status').textContent = isNewPB
+                ? '★ NEW PERSONAL BEST! ★'
+                : `Personal Best: ${formatTimeMs(prevPB)}`;
+
+            document.getElementById('target-bronze').textContent = formatTimeMs(trackObj.medals.bronze).slice(0, 7);
+            document.getElementById('target-silver').textContent = formatTimeMs(trackObj.medals.silver).slice(0, 7);
+            document.getElementById('target-gold').textContent = formatTimeMs(trackObj.medals.gold).slice(0, 7);
+            document.getElementById('target-author').textContent = formatTimeMs(trackObj.medals.author).slice(0, 7);
+
+            // Highlight earned medal boxes
+            document.getElementById('medal-bronze').className = finalTime <= trackObj.medals.bronze
+                ? 'bg-amber-600/25 border border-amber-500/60 rounded-xl p-2'
+                : 'bg-slate-900/80 border border-white/10 rounded-xl p-2';
+            document.getElementById('medal-silver').className = finalTime <= trackObj.medals.silver
+                ? 'bg-slate-400/25 border border-slate-300/60 rounded-xl p-2'
+                : 'bg-slate-900/80 border border-white/10 rounded-xl p-2';
+            document.getElementById('medal-gold').className = finalTime <= trackObj.medals.gold
+                ? 'bg-yellow-500/25 border border-yellow-400/60 rounded-xl p-2'
+                : 'bg-slate-900/80 border border-white/10 rounded-xl p-2';
+            document.getElementById('medal-author').className = finalTime <= trackObj.medals.author
+                ? 'bg-emerald-500/25 border border-emerald-400/60 rounded-xl p-2'
+                : 'bg-slate-900/80 border border-white/10 rounded-xl p-2';
+
+            setActiveScreen('FINISH');
+        }
+
+        /**
+         * ============================================================================
+         * 9. PHYSICS, COLLISIONS & CHASE CAMERA
+         * ============================================================================
+         */
+        function getClosestTrackFrame(pos) {
+            let bestScore = Infinity;
+            let bestDist = Infinity;
+            let bestFrame = activeTrackData.frames[0];
+            for (let i = 0; i < activeTrackData.frames.length; i++) {
+                const f = activeTrackData.frames[i];
+                const dx = pos.x - f.pos.x;
+                const dy = pos.y - f.pos.y;
+                const dz = pos.z - f.pos.z;
+                const horizSq = dx * dx + dz * dz;
+                // Elevation-aware weighting so Figure-8 overpasses never snap to the lower deck
+                const yWeight = carState.isAirborne ? 0.1 : (Math.abs(dy) > 7 ? 4.0 : 0.25);
+                const score = horizSq + dy * dy * yWeight;
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestDist = Math.sqrt(horizSq);
+                    bestFrame = f;
+                }
+            }
+            return { frame: bestFrame, dist: bestDist };
+        }
+
+        let skidTimer = 0;
+        let scrapeSoundCooldown = 0;
+
+        function updatePhysicsAndTriggers(dt) {
+            if (GAME.screen !== 'DRIVE') {
+                const t = performance.now() * 0.00025;
+                camera.position.set(Math.cos(t) * 190 + 90, 95, Math.sin(t) * 190 - 150);
+                camera.lookAt(90, 6, -150);
+                audio.updateEngine(0, false, false);
+                return;
+            }
+
+            const cdEl = document.getElementById('hud-countdown');
+            if (GAME.countdownTimer > 0) {
+                GAME.countdownTimer -= dt;
+                cdEl.classList.remove('hidden');
+                const ceilVal = Math.ceil(GAME.countdownTimer);
+                cdEl.textContent = ceilVal > 0 ? ceilVal : 'GO!';
+                if (GAME.countdownTimer <= 0) {
+                    GAME.isRacing = true;
+                    setTimeout(() => cdEl.classList.add('hidden'), 450);
+                }
+                updateCamera(dt);
+                renderMinimap();
+                return;
+            }
+
+            GAME.raceTimeMs += dt * 1000;
+            if (GAME.boostTimer > 0) GAME.boostTimer -= dt;
+            if (scrapeSoundCooldown > 0) scrapeSoundCooldown -= dt;
+
+            const subSteps = 4;
+            const subDt = dt / subSteps;
+
+            const throttle = GAME.keys.w ? 1 : 0;
+            const brake = GAME.keys.s ? 1 : 0;
+            const steerInput = (GAME.keys.a ? 1 : 0) - (GAME.keys.d ? 1 : 0);
+            let scrapedWallThisFrame = false;
+
+            for (let s = 0; s < subSteps; s++) {
+                const forward = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
+                const right = new THREE.Vector3(Math.cos(carState.yaw), 0, -Math.sin(carState.yaw));
+
+                let forwardSpeed = carState.vel.dot(forward);
+                let lateralSpeed = carState.vel.dot(right);
+
+                const effectiveMaxSpeed = GAME.boostTimer > 0
+                    ? PHYSICS_CONFIG.maxSpeed * 1.28
+                    : PHYSICS_CONFIG.maxSpeed;
+
+                if (throttle > 0) {
+                    const accelMult = GAME.boostTimer > 0 ? 1.55 : 1.0;
+                    forwardSpeed += PHYSICS_CONFIG.acceleration * accelMult * subDt;
+                } else if (brake > 0) {
+                    if (forwardSpeed > 1) {
+                        forwardSpeed -= PHYSICS_CONFIG.braking * subDt;
+                    } else {
+                        forwardSpeed -= PHYSICS_CONFIG.acceleration * 0.65 * subDt;
+                    }
+                } else {
+                    forwardSpeed *= Math.pow(PHYSICS_CONFIG.coastFriction, subDt * 60);
+                }
+
+                forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -PHYSICS_CONFIG.reverseMaxSpeed, effectiveMaxSpeed);
+
+                const { frame: curFrame } = getClosestTrackFrame(carState.pos);
+                const onIce = activeTrackData.iceZones.some(iz => curFrame.t >= iz.start && curFrame.t <= iz.end);
+
+                GAME.isDrifting = (GAME.keys.space || onIce) && Math.abs(forwardSpeed) > 22 && Math.abs(steerInput) > 0.1;
+                const latGrip = onIce
+                    ? 0.978
+                    : (GAME.isDrifting ? PHYSICS_CONFIG.driftLateral : PHYSICS_CONFIG.gripLateral);
+                lateralSpeed *= Math.pow(latGrip, subDt * 60);
+
+                const speedNorm = Math.min(Math.abs(forwardSpeed) / PHYSICS_CONFIG.maxSpeed, 1);
+                const steerFactor = THREE.MathUtils.lerp(1.0, PHYSICS_CONFIG.highSpeedSteerFloor, speedNorm);
+                const activeTurnRate = GAME.isDrifting
+                    ? PHYSICS_CONFIG.turnRate * (PHYSICS_CONFIG.driftTurnMult / 2.55)
+                    : PHYSICS_CONFIG.turnRate;
+
+                if (Math.abs(forwardSpeed) > 0.8) {
+                    const revDir = forwardSpeed >= 0 ? 1 : -1;
+                    carState.yaw += steerInput * activeTurnRate * steerFactor * revDir * subDt;
+                }
+
+                carState.vel.copy(forward).multiplyScalar(forwardSpeed).addScaledVector(right, lateralSpeed);
+                carState.pos.addScaledVector(carState.vel, subDt);
+
+                const { frame, dist } = getClosestTrackFrame(carState.pos);
+                const halfRoad = activeTrackData.roadWidth * 0.5 - 1.38;
+
+                // If the car rolls into an open-air jump gap without jumping, start falling
+                if (!carState.isAirborne && frame.isGap) {
+                    carState.isAirborne = true;
+                    carState.vy = 0;
+                }
+
+                // Vertical Jump / Gravity Physics (only land when NOT over an open-air gap)
+                if (carState.isAirborne) {
+                    carState.vy -= 36 * subDt;
+                    carState.pos.y += carState.vy * subDt;
+                    if (!frame.isGap && carState.pos.y <= frame.pos.y && carState.vy <= 0) {
+                        carState.pos.y = frame.pos.y;
+                        carState.vy = 0;
+                        carState.isAirborne = false;
+                    }
+                } else {
+                    carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, frame.pos.y, 0.35);
+                }
+
+                const toCar = carState.pos.clone().sub(frame.pos);
+                const lateralOffset = toCar.dot(frame.right);
+
+                // Only apply side guardrail collisions when on solid track (not inside an open-air jump gap)
+                if (!frame.isGap && Math.abs(lateralOffset) > halfRoad && dist < activeTrackData.roadWidth * 1.4) {
+                    const sign = Math.sign(lateralOffset);
+                    carState.pos.addScaledVector(frame.right, -(lateralOffset - sign * halfRoad));
+
+                    const outwardVel = carState.vel.dot(frame.right) * sign;
+                    if (outwardVel > 0) {
+                        carState.vel.addScaledVector(frame.right, -outwardVel * sign);
+                        if (outwardVel > 4) scrapedWallThisFrame = true;
+                    }
+                    carState.vel.multiplyScalar(PHYSICS_CONFIG.railFriction);
+                }
+
+                if (dist > activeTrackData.roadWidth * 1.65 || carState.pos.y < frame.pos.y - 10) {
+                    GAME.isOffRoad = true;
+                    // Recover onto the nearest solid (non-gap) frame
+                    let safeFrame = frame;
+                    if (safeFrame.isGap) {
+                        const curIdx = activeTrackData.frames.indexOf(frame);
+                        for (let back = curIdx; back >= 0; back--) {
+                            if (!activeTrackData.frames[back].isGap) {
+                                safeFrame = activeTrackData.frames[back];
+                                break;
+                            }
+                        }
+                    }
+                    carState.pos.copy(safeFrame.pos);
+                    carState.vy = 0;
+                    carState.isAirborne = false;
+                    carState.vel.multiplyScalar(0.5);
+                    carState.yaw = Math.atan2(-safeFrame.tangent.x, -safeFrame.tangent.z);
+                } else {
+                    GAME.isOffRoad = false;
+                }
+            }
+
+            carState.speed = carState.vel.length();
+
+            playerCar.group.position.copy(carState.pos);
+            playerCar.group.rotation.y = carState.yaw;
+
+            // Pitch car nose up/down when jumping off ramps
+            const targetPitch = carState.isAirborne ? THREE.MathUtils.clamp(carState.vy * 0.025, -0.35, 0.38) : 0;
+            playerCar.group.rotation.x = THREE.MathUtils.lerp(playerCar.group.rotation.x, targetPitch, 0.22);
+
+            const targetRoll = -steerInput * (carState.speed / PHYSICS_CONFIG.maxSpeed) * (GAME.isDrifting ? 0.14 : 0.07);
+            playerCar.group.rotation.z = THREE.MathUtils.lerp(playerCar.group.rotation.z, targetRoll, 0.2);
+
+            playerCar.wheels.forEach((w, idx) => {
+                w.rotation.x -= carState.speed * dt * 1.4;
+                if (idx < 2) w.rotation.y = steerInput * 0.38;
+            });
+
+            if (playerCar.thrusterMesh) {
+                playerCar.thrusterMesh.visible = GAME.boostTimer > 0 || GAME.isDrifting;
+                playerCar.thrusterMesh.material.color.setHex(GAME.boostTimer > 0 ? 0x38bdf8 : 0xf59e0b);
+            }
+
+            // Drift Smoke & Tire Skid Marks
+            if (GAME.isDrifting) {
+                const rearL = new THREE.Vector3(-1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+                const rearR = new THREE.Vector3(1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+
+                skidTimer += dt;
+                if (skidTimer >= 0.025) {
+                    skidTimer = 0;
+                    placeSkidMark(rearL, carState.yaw);
+                    placeSkidMark(rearR, carState.yaw);
+                }
+
+                if (Math.random() < 0.75) {
+                    spawnParticle(rearL, 0xf8fafc, 1.4, 0.6);
+                    spawnParticle(rearR, 0xf8fafc, 1.4, 0.6);
+                }
+            }
+
+            // Guardrail Scrape Sparks
+            if (scrapedWallThisFrame && carState.speed > 15) {
+                spawnParticle(carState.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xfacc15, 2.5, 0.35);
+                if (scrapeSoundCooldown <= 0) {
+                    audio.playScrape();
+                    scrapeSoundCooldown = 0.12;
+                }
+            }
+
+            updateParticles(dt);
+
+            // Boost Pads & Overhead Boost Rings
+            activeTrackData.boosts.forEach(b => {
+                if (carState.pos.distanceTo(b.frame.pos) < 5.5) {
+                    if (GAME.boostTimer <= 0.2) audio.playBoost();
+                    GAME.boostTimer = 1.25;
+                }
+            });
+
+            activeTrackData.rings.forEach(r => {
+                if (carState.pos.distanceTo(r.frame.pos) < activeTrackData.roadWidth * 0.55) {
+                    if (GAME.boostTimer <= 0.3) audio.playBoost();
+                    GAME.boostTimer = 1.65;
+                }
+            });
+
+            // Jump Ramps
+            activeTrackData.jumps.forEach(j => {
+                if (j.cooldown > 0) j.cooldown -= dt;
+                if (!carState.isAirborne && j.cooldown <= 0 && carState.speed > 24 && carState.pos.distanceTo(j.frame.pos) < 7.0) {
+                    carState.isAirborne = true;
+                    carState.vy = j.launchVy * Math.max(0.85, Math.min(carState.speed / 55, 1.35));
+                    j.cooldown = 1.0;
+                    audio.playBoost();
+                }
+            });
+
+            // Checkpoints & Split Deltas
+            if (GAME.nextCpIdx < activeTrackData.checkpoints.length) {
+                const cp = activeTrackData.checkpoints[GAME.nextCpIdx];
+                if (carState.pos.distanceTo(cp.frame.pos) < activeTrackData.roadWidth * 0.75) {
+                    cp.passed = true;
+                    cp.mesh.material.color.setHex(0x22c55e);
+
+                    const splitTime = GAME.raceTimeMs;
+                    GAME.currentSplits.push(splitTime);
+
+                    let isAhead = true;
+                    if (GAME.pbData && GAME.pbData.splits && GAME.pbData.splits[GAME.nextCpIdx] !== undefined) {
+                        const delta = splitTime - GAME.pbData.splits[GAME.nextCpIdx];
+                        isAhead = delta <= 0;
+                        showSplitDelta(delta);
+                    }
+
+                    GAME.nextCpIdx++;
+                    audio.playCheckpoint(isAhead);
+                }
+            }
+
+            // Finish Line
+            if (GAME.nextCpIdx >= activeTrackData.checkpoints.length && activeTrackData.finishFrame) {
+                if (carState.pos.distanceTo(activeTrackData.finishFrame.pos) < activeTrackData.roadWidth * 0.75) {
+                    triggerFinish();
+                }
+            }
+
+            // Ghost Recording & Playback
+            GAME.ghostRecordTimer += dt;
+            if (GAME.ghostRecordTimer >= 0.05) {
+                GAME.ghostRecordTimer = 0;
+                GAME.currentGhostFrames.push({
+                    t: GAME.raceTimeMs,
+                    x: carState.pos.x,
+                    y: carState.pos.y,
+                    z: carState.pos.z,
+                    yaw: carState.yaw
+                });
+            }
+
+            if (ghostCar.group.visible && GAME.pbData && GAME.pbData.ghost) {
+                const gFrames = GAME.pbData.ghost;
+                const gIdx = Math.min(Math.floor(GAME.raceTimeMs / 50), gFrames.length - 1);
+                if (gFrames[gIdx]) {
+                    ghostCar.group.position.set(gFrames[gIdx].x, gFrames[gIdx].y, gFrames[gIdx].z);
+                    ghostCar.group.rotation.y = gFrames[gIdx].yaw;
+                }
+            }
+
+            audio.updateEngine(carState.speed / PHYSICS_CONFIG.maxSpeed, GAME.isDrifting, true);
+            updateCamera(dt);
+            updateHUD();
+            renderMinimap();
+        }
+
+        function updateCamera(dt) {
+            const camCfg = CAMERA_MODES[GAME.cameraMode];
+            const backOffset = new THREE.Vector3(
+                Math.sin(carState.yaw) * camCfg.dist,
+                camCfg.height,
+                Math.cos(carState.yaw) * camCfg.dist
+            );
+
+            const targetCamPos = carState.pos.clone().add(backOffset);
+            camera.position.lerp(targetCamPos, Math.min(1, dt * 12));
+
+            const lookTarget = carState.pos.clone().add(new THREE.Vector3(
+                -Math.sin(carState.yaw) * camCfg.lookAhead,
+                1.6,
+                -Math.cos(carState.yaw) * camCfg.lookAhead
+            ));
+            camera.lookAt(lookTarget);
+
+            const targetFov = 65 + (carState.speed / PHYSICS_CONFIG.maxSpeed) * 14 + (GAME.boostTimer > 0 ? 6 : 0);
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6);
+            camera.updateProjectionMatrix();
+        }
+
+        function updateHUD() {
+            const trackObj = ALL_TRACKS[GAME.currentTrackIdx];
+            document.getElementById('hud-timer').textContent = formatTimeMs(GAME.raceTimeMs);
+            document.getElementById('hud-track-name').textContent = trackObj.name;
+            document.getElementById('hud-cp').textContent = `CP ${GAME.nextCpIdx} / ${activeTrackData.checkpoints.length}`;
+            document.getElementById('hud-pb').textContent = GAME.pbData
+                ? `PB: ${formatTimeMs(GAME.pbData.time)}`
+                : 'PB: --:--.---';
+
+            document.getElementById('hud-speed').textContent = Math.round(carState.speed * 2.85);
+
+            document.getElementById('hud-boost-badge').classList.toggle('hidden', GAME.boostTimer <= 0);
+            document.getElementById('hud-drift-badge').classList.toggle('hidden', !GAME.isDrifting);
+            document.getElementById('hud-offroad-tag').classList.toggle('hidden', !GAME.isOffRoad);
+        }
+
+        function cycleCameraMode() {
+            GAME.cameraMode = (GAME.cameraMode + 1) % CAMERA_MODES.length;
+            document.getElementById('hud-cam-label').textContent = CAMERA_MODES[GAME.cameraMode].name;
+            audio.playClick();
+        }
+
+        /**
+         * ============================================================================
+         * 10. KEYBOARD, TOUCH & BUTTON EVENT LISTENERS
+         * ============================================================================
+         */
+        window.addEventListener('keydown', (e) => {
+            const code = e.code;
+            if (code === 'KeyW' || code === 'ArrowUp') GAME.keys.w = true;
+            if (code === 'KeyS' || code === 'ArrowDown') GAME.keys.s = true;
+            if (code === 'KeyA' || code === 'ArrowLeft') GAME.keys.a = true;
+            if (code === 'KeyD' || code === 'ArrowRight') GAME.keys.d = true;
+            if (code === 'Space') GAME.keys.space = true;
+            if (code === 'KeyR' && GAME.screen === 'DRIVE') {
+                audio.playClick();
+                resetRace();
+            }
+            if (code === 'KeyC' && GAME.screen === 'DRIVE') {
+                cycleCameraMode();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const code = e.code;
+            if (code === 'KeyW' || code === 'ArrowUp') GAME.keys.w = false;
+            if (code === 'KeyS' || code === 'ArrowDown') GAME.keys.s = false;
+            if (code === 'KeyA' || code === 'ArrowLeft') GAME.keys.a = false;
+            if (code === 'KeyD' || code === 'ArrowRight') GAME.keys.d = false;
+            if (code === 'Space') GAME.keys.space = false;
+        });
+
+        // Mobile Touch Controls Binding
+        function bindTouchPedal(btnId, keyName) {
+            const el = document.getElementById(btnId);
+            if (!el) return;
+            const press = (e) => {
+                e.preventDefault();
+                audio.init();
+                GAME.keys[keyName] = true;
+                el.classList.add('active');
+            };
+            const release = (e) => {
+                e.preventDefault();
+                GAME.keys[keyName] = false;
+                el.classList.remove('active');
+            };
+            el.addEventListener('touchstart', press, { passive: false });
+            el.addEventListener('touchend', release, { passive: false });
+            el.addEventListener('touchcancel', release, { passive: false });
+            el.addEventListener('mousedown', press);
+            el.addEventListener('mouseup', release);
+            el.addEventListener('mouseleave', release);
+        }
+
+        bindTouchPedal('touch-left', 'a');
+        bindTouchPedal('touch-right', 'd');
+        bindTouchPedal('touch-gas', 'w');
+        bindTouchPedal('touch-brake', 's');
+        bindTouchPedal('touch-drift', 'space');
+
+        document.getElementById('btn-hud-cam').addEventListener('click', cycleCameraMode);
+
+        document.getElementById('btn-hud-restart').addEventListener('click', () => {
+            audio.playClick();
+            resetRace();
+        });
+
+        document.getElementById('btn-hud-menu').addEventListener('click', () => {
+            audio.playClick();
+            setActiveScreen('MENU');
+        });
+
+        document.getElementById('btn-finish-retry').addEventListener('click', () => {
+            audio.playClick();
+            resetRace();
+            setActiveScreen('DRIVE');
+        });
+
+        document.getElementById('btn-finish-next').addEventListener('click', () => {
+            audio.playClick();
+            const nextIdx = (GAME.currentTrackIdx + 1) % ALL_TRACKS.length;
+            selectTrack(nextIdx);
+            setActiveScreen('DRIVE');
+        });
+
+        document.getElementById('btn-finish-menu').addEventListener('click', () => {
+            audio.playClick();
+            setActiveScreen('MENU');
+        });
+
+        document.getElementById('btn-toggle-ghost').addEventListener('click', (e) => {
+            audio.init();
+            GAME.ghostEnabled = !GAME.ghostEnabled;
+            e.target.textContent = GAME.ghostEnabled ? '👻 Ghost: ON' : '👻 Ghost: OFF';
+            audio.playClick();
+        });
+
+        document.getElementById('btn-toggle-sound').addEventListener('click', (e) => {
+            audio.init();
+            audio.enabled = !audio.enabled;
+            e.target.textContent = audio.enabled ? '🔊 SFX: ON' : '🔇 SFX: OFF';
+            if (audio.enabled) audio.playClick();
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        /**
+         * ============================================================================
+         * 11. MAIN ANIMATION LOOP & WINDOW ONLOAD BOOT
+         * ============================================================================
+         */
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            textures.boost.offset.y -= dt * 1.8;
+            updatePhysicsAndTriggers(dt);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            selectTrack(0);
+            setActiveScreen('MENU');
+            animate();
+        };
+    </script>
+</body>
+</html>
