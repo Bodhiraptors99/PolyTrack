@@ -1,88 +1,9 @@
-
-
-
-Replace the points arrays for the crossing tracks in ALL_TRACKS with these adjusted elevations (specifically raising the upper bridge sections and lowering the underpasses):   
-index.html.txt
-JavaScript
-// In desert_5 (Fixes the exact wall shown in your screenshot):
-points: [
-    [-215, 4, -45], [-140, 4, -45], [-105, 5, -15],
-    [-105, 6, 15],  [-140, 6, 45],  [-205, 6, 45],
-    [-205, 8, 0],   [-145, 19, 0],  [-60, 21, 0],   // Elevated bridge over the loop (Y=19-21 vs Y=4-6)
-    [105, 16, 0],   [135, 12, -55], [205, 10, -55],
-    [240, 8, -20],  [240, 6, 20],   [205, 6, 55],
-    [130, 6, 55]
-]
-
-// In winter_3 (Separates the figure-8 crossover at X=-40, Z=110):
-points: [
-    [-90, 4, -160], [-90, 6, 0],    [-85, 8, 110],
-    [-45, 9, 150],  [25, 11, 150],  [65, 15, 110],
-    [65, 22, -35],  [25, 25, -75],  [-10, 25, -75],
-    [-40, 23, -35], [-40, 21, 100], [-40, 8, 225]   // Stays high (Y=21) over the Y=8 lower road
-]
-
-// In desert_2 (Separates the S-curve crossover around X=-50, Z=80):
-points: [
-    [-155, 14, -145], [-55, 14, -145], [-20, 12, -110],
-    [-20, 10, -60],   [-55, 10, -25],  [-125, 8, -25],
-    [-160, 8, 10],    [-160, 6, 45],   [-125, 6, 80],
-    [-30, 6, 80],     [60, 18, 155],   [160, 18, 155],
-    [200, 16, 120],   [200, 14, 60],   [160, 10, 25],
-    [80, 6, 25]
-]
-2. Automatically Prevent Self-Intersections in buildTrackMesh
-To make sure neither campaign edits nor Custom Track Builder splines can ever clip into themselves again, add a self-intersection clearance pass right after sampledFrames is generated in buildTrackMesh(trackObj).   
-index.html.txt
-Whenever two non-adjacent segments of the spline come within scaledWidth * 1.35 horizontally (XZ distance), this automatically lifts the later segment up to create a clean overpass bridge:   
-index.html.txt
-JavaScript
-// Add this right after the sampledFrames loop in buildTrackMesh(trackObj):
-const minHorizontalClearance = scaledWidth * 1.45;
-const minVerticalClearance = 13.5;
-
-for (let i = 0; i < sampledFrames.length; i++) {
-    for (let j = i + 35; j < sampledFrames.length; j++) {
-        const a = sampledFrames[i].pos;
-        const b = sampledFrames[j].pos;
-        const horizDist = Math.hypot(a.x - b.x, a.z - b.z);
-
-        if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
-            // Smoothly raise a window of frames around `j` to form an overpass
-            const boostNeeded = (a.y + minVerticalClearance) - b.y;
-            const rampRadius = 28;
-            for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
-                const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
-                sampledFrames[k].pos.y += boostNeeded * weight;
-            }
-        }
-    }
-}
-
-// Recompute tangents after adjusting Y heights so car pitch & arches match the bridge slope
-for (let i = 0; i < sampledFrames.length; i++) {
-    const prev = sampledFrames[Math.max(0, i - 1)].pos;
-    const next = sampledFrames[Math.min(sampledFrames.length - 1, i + 1)].pos;
-    sampledFrames[i].tangent.subVectors(next, prev).normalize();
-    sampledFrames[i].right.crossVectors(sampledFrames[i].tangent, sampledFrames[i].up).normalize();
-}
-3. Fix getClosestTrackFrame Snapping Under Overpasses
-In getClosestTrackFrame(pos), your current threshold (Math.abs(dy) > 7 ? 4.0 : 0.25) is slightly too loose when driving under a 13-unit overpass—the car can momentarily snap onto the bridge above it. Tighten the vertical check in getClosestTrackFrame:   
-index.html.txt
-JavaScript
-const yWeight = carState.isAirborne ? 0.15 : (Math.abs(dy) > 5.5 ? 12.0 : 0.25);
-This locks the car onto whichever deck it is currently driving on until it reaches a ramp or slopes smoothly up to the bridge.   
-index.html.txt
-Can u give me a new html with that new code injected
-Your updated HTML file is ready:
-HTML icon
-index
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>PolyTrack 1:1 Recreation</title>
+    <title>PolyTrack — 3 Signature Circuits</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,500;0,600;0,700;0,800;0,900;1,800;1,900&display=swap" rel="stylesheet">
@@ -112,7 +33,7 @@ index
             height: 100%;
         }
         .glass-panel {
-            background: rgba(15, 23, 42, 0.86);
+            background: rgba(15, 23, 42, 0.88);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
             border: 1px solid rgba(255, 255, 255, 0.14);
@@ -172,18 +93,21 @@ index
                     <div id="hud-split-delta" class="hidden font-black text-base sm:text-xl tabular-nums px-2.5 py-0.5 rounded-lg bg-slate-950/90 border border-white/20 shadow-lg">-0.000s</div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 mt-1.5">
-                    <span id="hud-track-name" class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-orange-500 text-white shadow">Coastal Sprint</span>
-                    <span id="hud-cp" class="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900/85 text-slate-200 border border-white/15">CP 0 / 2</span>
+                    <span id="hud-track-name" class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-orange-500 text-white shadow">Summer 01 — Sunburst Speedway</span>
+                    <span id="hud-cp" class="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900/85 text-slate-200 border border-white/15">CP 0 / 3</span>
                     <span id="hud-pb" class="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900/85 text-amber-300 border border-white/15">PB: --:--.---</span>
                 </div>
             </div>
 
             <!-- Top-Right Action Controls -->
-            <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
                 <button id="btn-hud-cam" class="poly-btn bg-slate-900/90 hover:bg-slate-800 text-slate-200 font-bold text-xs uppercase tracking-wider px-3 py-2.5 rounded-xl border border-white/15 shadow-lg" title="Switch Camera [C]">
                     🎥 <span class="hidden md:inline" id="hud-cam-label">Chase</span>
                 </button>
-                <button id="btn-hud-restart" class="poly-btn bg-slate-900/90 hover:bg-slate-800 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider px-3.5 sm:px-4 py-2.5 rounded-xl border border-white/20 shadow-lg flex items-center gap-1.5">
+                <button id="btn-hud-cp-respawn" class="poly-btn bg-amber-600/90 hover:bg-amber-500 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider px-3 sm:px-3.5 py-2.5 rounded-xl border border-amber-300/30 shadow-lg flex items-center gap-1.5" title="Respawn at Last Checkpoint [Backspace]">
+                    <span>⚑</span> <span class="hidden sm:inline">CP Reset</span> <span class="hidden lg:inline text-amber-200 text-[10px]">[⌫]</span>
+                </button>
+                <button id="btn-hud-restart" class="poly-btn bg-slate-900/90 hover:bg-slate-800 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider px-3.5 sm:px-4 py-2.5 rounded-xl border border-white/20 shadow-lg flex items-center gap-1.5" title="Full Restart [R]">
                     <span>↻</span> <span class="hidden sm:inline">Restart</span> <span class="hidden lg:inline text-slate-400 text-[11px]">[R]</span>
                 </button>
                 <button id="btn-hud-menu" class="poly-btn bg-orange-500 hover:bg-orange-400 text-white font-black text-xs sm:text-sm uppercase tracking-wider px-4 sm:px-5 py-2.5 rounded-xl border border-orange-300/40 shadow-lg shadow-orange-500/30 flex items-center gap-1.5">
@@ -195,7 +119,7 @@ index
         <!-- Center Countdown & Toast Banner -->
         <div class="flex flex-col items-center justify-center my-auto">
             <div id="hud-countdown" class="hidden text-white font-black italic text-7xl sm:text-8xl tracking-tighter hud-text-shadow animate-pulse">3</div>
-            <div id="hud-toast" class="hidden mt-2 px-4 py-1.5 rounded-full bg-slate-950/85 border border-white/20 text-amber-300 font-extrabold text-xs uppercase tracking-widest shadow-xl">Checkpoint!</div>
+            <div id="hud-toast" class="hidden mt-2 px-4 py-1.5 rounded-full bg-slate-950/90 border border-white/20 text-amber-300 font-extrabold text-xs uppercase tracking-widest shadow-xl">Checkpoint!</div>
         </div>
 
         <!-- Bottom Bar: Minimap, Touch Controls, Speedometer & Status Badges -->
@@ -219,16 +143,17 @@ index
                     <div class="glass-panel p-1.5 rounded-2xl hidden xs:block sm:block">
                         <canvas id="minimap-canvas" width="124" height="124" class="rounded-xl bg-slate-950/80"></canvas>
                     </div>
-                    <div class="hidden md:flex flex-col gap-1 bg-slate-950/80 border border-white/10 px-3.5 py-2.5 rounded-xl text-[11px] text-slate-300 font-semibold">
-                        <div><span class="text-white font-bold">W / ↑</span> Gas &nbsp;•&nbsp; <span class="text-white font-bold">S / ↓</span> Brake/Rev</div>
+                    <div class="hidden md:flex flex-col gap-1 bg-slate-950/85 border border-white/10 px-3.5 py-2.5 rounded-xl text-[11px] text-slate-300 font-semibold">
+                        <div><span class="text-white font-bold">W / ↑</span> Gas &nbsp;•&nbsp; <span class="text-white font-bold">S / ↓</span> Brake + Drift</div>
                         <div><span class="text-white font-bold">A D / ← →</span> Steer &nbsp;•&nbsp; <span class="text-white font-bold">SPACE</span> Drift</div>
-                        <div><span class="text-white font-bold">R</span> Quick Reset &nbsp;•&nbsp; <span class="text-white font-bold">C</span> Camera</div>
+                        <div><span class="text-white font-bold">⌫ Backspace</span> CP Reset &nbsp;•&nbsp; <span class="text-white font-bold">R</span> Restart &nbsp;•&nbsp; <span class="text-white font-bold">C</span> Cam</div>
                     </div>
                 </div>
 
                 <!-- Right: Badges & Digital Speedometer -->
                 <div class="ml-auto flex items-end gap-3">
                     <div class="flex flex-col items-end gap-1.5 mb-1">
+                        <span id="hud-ice-badge" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-cyan-300 text-slate-950 shadow-lg">ICE SURFACE</span>
                         <span id="hud-boost-badge" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-sky-500 text-slate-950 shadow-lg">TURBO BOOST</span>
                         <span id="hud-drift-badge" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-amber-500 text-slate-950 shadow-lg">DRIFTING</span>
                         <span id="hud-offroad-tag" class="hidden text-xs font-black italic uppercase tracking-wider px-3 py-1 rounded-full bg-rose-600 text-white shadow-lg">RECOVERING</span>
@@ -270,19 +195,19 @@ index
             <!-- Difficulty Filter Tabs & Medal Summary -->
             <div class="flex flex-wrap items-center justify-between gap-2 my-3.5">
                 <div class="flex flex-wrap gap-1.5" id="tier-tabs">
-                    <button data-tier="ALL" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-orange-500 text-white">All (17)</button>
-                    <button data-tier="Summer" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-emerald-300 hover:bg-slate-700">☀️ Summer (7)</button>
-                    <button data-tier="Winter" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-cyan-300 hover:bg-slate-700">❄️ Winter (5)</button>
-                    <button data-tier="Desert" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-amber-300 hover:bg-slate-700">🏜️ Desert (5)</button>
-                    <button data-tier="Custom" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-sky-300 hover:bg-slate-700">🛠️ Custom</button>
+                    <button data-tier="ALL" id="tab-all" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-orange-500 text-white">All (3)</button>
+                    <button data-tier="Summer" id="tab-summer" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-emerald-300 hover:bg-slate-700">☀️ Summer (1)</button>
+                    <button data-tier="Winter" id="tab-winter" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-cyan-300 hover:bg-slate-700">❄️ Winter (1)</button>
+                    <button data-tier="Desert" id="tab-desert" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-amber-300 hover:bg-slate-700">🏜️ Desert (1)</button>
+                    <button data-tier="Custom" id="tab-custom" class="tier-tab poly-btn px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-slate-800/80 text-sky-300 hover:bg-slate-700">🛠️ Custom (0)</button>
                 </div>
                 <div id="menu-medal-counter" class="text-xs font-extrabold text-slate-300 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-white/10">
-                    🏆 Medals: <span class="text-amber-400">0</span> / 68
+                    🏆 Medals: <span class="text-amber-400">0</span> / 12
                 </div>
             </div>
 
             <!-- Track Grid -->
-            <div id="menu-track-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto pr-1 flex-1">
+            <div id="menu-track-list" class="grid grid-cols-1 gap-3 overflow-y-auto pr-1 flex-1">
                 <!-- Populated dynamically -->
             </div>
         </div>
@@ -303,7 +228,7 @@ index
                 <div class="md:col-span-2 flex flex-col items-center justify-center bg-slate-950/90 rounded-2xl border border-white/15 p-2">
                     <canvas id="editor-canvas" width="420" height="320" class="w-full h-auto rounded-xl cursor-crosshair bg-slate-900"></canvas>
                     <div class="flex justify-between w-full px-2 pt-2 text-[11px] text-slate-400">
-                        <span>Click to add node • Smooth splines auto-generated</span>
+                        <span>Click to add node • Smooth banked splines auto-generated</span>
                         <span id="editor-node-count" class="text-sky-400 font-bold">Nodes: 5</span>
                     </div>
                 </div>
@@ -319,10 +244,10 @@ index
                             <select id="editor-theme-select" class="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white text-sm font-bold focus:outline-none focus:border-sky-400">
                                 <option value="beach">Coastal Beach</option>
                                 <option value="canyon">Red Rock Canyon</option>
-                                <option value="neon">Cyber Neon City</option>
                                 <option value="alpine">Alpine Snow</option>
                                 <option value="desert">Golden Desert</option>
                                 <option value="volcanic">Obsidian Caldera</option>
+                                <option value="neon">Cyber Neon City</option>
                             </select>
                         </div>
                         <div class="flex gap-2">
@@ -357,19 +282,19 @@ index
             <div class="w-full grid grid-cols-4 gap-1.5 mb-6 text-[11px]">
                 <div id="medal-bronze" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
                     <div class="font-black text-amber-600 uppercase">Bronze</div>
-                    <div id="target-bronze" class="text-slate-300 font-mono mt-0.5">00:36.0</div>
+                    <div id="target-bronze" class="text-slate-300 font-mono mt-0.5">00:48.0</div>
                 </div>
                 <div id="medal-silver" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
                     <div class="font-black text-slate-300 uppercase">Silver</div>
-                    <div id="target-silver" class="text-slate-300 font-mono mt-0.5">00:28.0</div>
+                    <div id="target-silver" class="text-slate-300 font-mono mt-0.5">00:39.0</div>
                 </div>
                 <div id="medal-gold" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
                     <div class="font-black text-yellow-400 uppercase">Gold</div>
-                    <div id="target-gold" class="text-slate-300 font-mono mt-0.5">00:22.5</div>
+                    <div id="target-gold" class="text-slate-300 font-mono mt-0.5">00:33.0</div>
                 </div>
                 <div id="medal-author" class="bg-slate-900/80 border border-white/10 rounded-xl p-2">
                     <div class="font-black text-emerald-400 uppercase">Author</div>
-                    <div id="target-author" class="text-slate-300 font-mono mt-0.5">00:20.0</div>
+                    <div id="target-author" class="text-slate-300 font-mono mt-0.5">00:29.5</div>
                 </div>
             </div>
 
@@ -462,7 +387,6 @@ index
                 }
                 if (this.ctx.state === 'suspended') this.ctx.resume();
 
-                // Simulated 4-gear shift pitch curve
                 const absRatio = Math.min(Math.abs(speedRatio), 1.3);
                 const gearMod = (absRatio * 3.2) % 1.0;
                 const baseFreq = 50 + absRatio * 95 + gearMod * 42 + (isDrifting ? 18 : 0);
@@ -471,7 +395,6 @@ index
                 const targetGain = 0.032 + absRatio * 0.035;
                 this.engineGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.07);
 
-                // Tire screech during drift
                 const targetScreech = isDrifting ? 0.035 : 0.0;
                 this.screechGain.gain.setTargetAtTime(targetScreech, this.ctx.currentTime, 0.06);
             }
@@ -508,335 +431,145 @@ index
 
         /**
          * ============================================================================
-         * 2. OFFICIAL POLYTRACK CAMPAIGN TRACKS (17 Distinct PolyTrack Silhouettes)
+         * 2. THREE SIGNATURE POLYTRACK CIRCUITS
+         *    Crafted with banked corners, downhill-slope jump landings, sightline
+         *    wayfinding chevrons, strategic anti-cut checkpoints, and safe runways.
          * ============================================================================
          */
         const ALL_TRACKS = [
-            // --- SUMMER CAMPAIGN (7 Distinct Layouts with Gradual Sweeping Turns) ---
+            // TRACK 1: SUMMER 01 — SUNBURST SPEEDWAY
+            // Features:
+            // - Straight launch off the start line into a boost pad & banked right-hand sweeper
+            // - Flowing S-bend climb onto an elevated figure-8 overpass
+            // - CP1 right before the high-speed boost jump, with a long downhill landing transition
+            // - CP2 after the overpass to prevent any mid-track shortcuts, leading into a technical
+            //   drift hairpin with wide sawtooth apex kerbs (safe outside vs. fast inside drift line)
+            // - CP3 before the final turbo straight & checkered finish gantry
             {
-                id: 'summer_1',
-                name: 'Summer 1',
+                id: 'summer_01_sunburst',
+                name: 'Summer 01 — Sunburst Speedway',
+                subtitle: 'Banked Sweepers • Overpass Jump • Apex Drift Hairpin',
                 tier: 'Summer',
                 theme: 'beach',
-                roadWidth: 16,
-                medals: { bronze: 42000, silver: 34000, gold: 28000, author: 23500 },
-                checkpoints: [0.32, 0.68],
-                boosts: [0.18, 0.74],
-                rings: [0.84],
-                jumps: [{ t: 0.78, launchVy: 18, gap: 0.045 }],
-                iceZones: [],
-                points: [
-                    [-150, 2, 130], [-75, 2, 125], [-35, 3, 85],
-                    [-35, 6, -35], [-75, 8, -75], [-145, 8, -75],
-                    [-180, 8, -35], [-175, 6, 15], [-130, 6, 35],
-                    [45, 6, 35], [220, 4, 35]
-                ]
-            },
-            {
-                id: 'summer_2',
-                name: 'Summer 2',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 16,
-                medals: { bronze: 46000, silver: 37000, gold: 30000, author: 25500 },
-                checkpoints: [0.30, 0.65],
-                boosts: [0.16, 0.52, 0.85],
-                rings: [0.38],
-                jumps: [{ t: 0.54, launchVy: 18, gap: 0.045 }],
-                iceZones: [],
-                points: [
-                    [-150, 2, 165], [-150, 2, 10], [-145, 6, -135],
-                    [-105, 8, -180], [25, 10, -180], [135, 10, -175],
-                    [175, 8, -130], [170, 6, -15], [125, 4, 20],
-                    [20, 4, 20], [-65, 3, 20]
-                ]
-            },
-            {
-                id: 'summer_3',
-                name: 'Summer 3',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 16,
-                medals: { bronze: 38000, silver: 31000, gold: 25500, author: 21500 },
-                checkpoints: [0.35, 0.72],
-                boosts: [0.15, 0.48, 0.78],
-                rings: [0.30, 0.62],
-                jumps: [{ t: 0.52, launchVy: 19, gap: 0.048 }],
-                iceZones: [],
-                points: [
-                    [-240, 4, 0], [-110, 6, 0], [20, 10, 0],
-                    [145, 8, 5], [185, 6, 35], [225, 5, 55],
-                    [295, 4, 65], [330, 4, 95], [330, 3, 155]
-                ]
-            },
-            {
-                id: 'summer_4',
-                name: 'Summer 4',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 15.5,
-                medals: { bronze: 58000, silver: 48000, gold: 41000, author: 36800 },
-                checkpoints: [0.25, 0.52, 0.78],
-                boosts: [0.14, 0.56, 0.86],
-                rings: [0.42],
-                jumps: [{ t: 0.60, launchVy: 19, gap: 0.048 }],
-                iceZones: [],
-                points: [
-                    [-170, 4, -35], [-165, 6, -140], [-125, 8, -180],
-                    [-30, 12, -180], [10, 14, -140], [10, 14, -10],
-                    [-45, 12, 15], [-85, 9, 55], [-80, 8, 115],
-                    [-40, 6, 150], [85, 5, 150], [215, 4, 150]
-                ]
-            },
-            {
-                id: 'summer_5',
-                name: 'Summer 5',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 15.5,
-                medals: { bronze: 74000, silver: 63000, gold: 56500, author: 52000 },
-                checkpoints: [0.22, 0.48, 0.74, 0.90],
-                boosts: [0.12, 0.42, 0.76],
-                rings: [0.28, 0.64],
-                jumps: [{ t: 0.46, launchVy: 19, gap: 0.046 }],
-                iceZones: [],
-                points: [
-                    [-220, 4, 115], [-60, 4, 115], [105, 6, 110],
-                    [145, 8, 70], [145, 14, -35], [105, 18, -70],
-                    [55, 20, -75], [25, 18, -110], [25, 14, -170],
-                    [65, 12, -205], [150, 10, -205], [190, 6, -165],
-                    [190, 4, -20]
-                ]
-            },
-            {
-                id: 'summer_6',
-                name: 'Summer 6',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 15.5,
-                medals: { bronze: 62000, silver: 51500, gold: 44500, author: 40000 },
-                checkpoints: [0.25, 0.55, 0.80],
-                boosts: [0.16, 0.58, 0.85],
-                rings: [0.36],
-                jumps: [{ t: 0.62, launchVy: 20, gap: 0.050 }],
-                iceZones: [],
-                points: [
-                    [-160, 4, -120], [-160, 6, 30], [-120, 6, 70],
-                    [35, 8, 70], [75, 12, 30], [75, 14, -90],
-                    [110, 16, -130], [170, 14, -130], [205, 10, -90],
-                    [205, 5, 25], [165, 4, 60], [90, 4, 60]
-                ]
-            },
-            {
-                id: 'summer_7',
-                name: 'Summer 7',
-                tier: 'Summer',
-                theme: 'beach',
-                roadWidth: 17,
-                medals: { bronze: 48000, silver: 40000, gold: 34500, author: 31000 },
-                checkpoints: [0.28, 0.58, 0.84],
-                boosts: [0.14, 0.44, 0.72],
-                rings: [0.24, 0.54, 0.80],
+                roadWidth: 16.5,
+                bankStrength: 0.26,
+                medals: { bronze: 54000, silver: 44000, gold: 36500, author: 32200 },
+                checkpoints: [0.34, 0.62, 0.84],
+                boosts: [0.11, 0.37, 0.88],
+                rings: [0.41, 0.93],
                 jumps: [
-                    { t: 0.30, launchVy: 20, gap: 0.048 },
-                    { t: 0.64, launchVy: 21, gap: 0.050 }
+                    // Takeoff at t=0.40 (y ~ 22), lands at t=0.455 onto a downward slope (y dropping 20 -> 12 -> 6)
+                    { t: 0.40, launchVy: 19.5, gap: 0.046 }
                 ],
                 iceZones: [],
                 points: [
-                    [0, 4, 240], [0, 8, 120], [0, 14, 0],
-                    [0, 18, -120], [0, 22, -240], [0, 24, -360]
+                    [-210, 4, 160],   // 0.00: Clean straight launch off grid
+                    [-90,  4, 160],   // 0.08: High-speed boost straightaway
+                    [30,   6, 150],   // 0.15: Entry to wide banked sweeper
+                    [115,  9, 95],    // 0.22: Sweeping right-hand banked bowl
+                    [125, 14, -10],   // 0.29: Smooth climb toward overpass
+                    [65,  20, -95],   // 0.35: CP1 straight runway approach to jump
+                    [-35, 22, -135],  // 0.40: Jump ramp takeoff
+                    [-125, 19, -155], // 0.46: Downhill landing zone (preserves speed!)
+                    [-215, 12, -130], // 0.53: Smooth downhill sweep
+                    [-235,  6, -45],  // 0.60: CP2 anti-cut checkpoint & braking zone
+                    [-175,  5, 25],   // 0.67: Technical inside-apex drift hairpin entry
+                    [-85,   5, 15],   // 0.74: Hairpin exit into sweeping S-bend
+                    [-25,   5, -35],  // 0.80: Smooth S-transition
+                    [65,    5, -40],  // 0.85: CP3 before final sprint
+                    [185,   4, -40],  // 0.93: Turbo ring straightaway
+                    [305,   4, -40]   // 1.00: Wide dramatic finish straight
                 ]
             },
 
-            // --- WINTER CAMPAIGN (5 Distinct Layouts with Gradual Sweeping Turns) ---
+            // TRACK 2: WINTER 01 — GLACIER DRIFTWAY
+            // Features:
+            // - Crisp alpine launch into rhythmic S-curves (no blind 90-degree corners)
+            // - CP1 before the first wide translucent ice drift sweeper (telegraphed by chevrons)
+            // - High-altitude ridge climb with CP2 at the summit before a dramatic downhill jump
+            // - Downward-sloped landing apron flowing into a second ice drift hairpin (CP3) and finish sprint
             {
-                id: 'winter_1',
-                name: 'Winter 1',
+                id: 'winter_01_glacier',
+                name: 'Winter 01 — Glacier Driftway',
+                subtitle: 'Rhythmic S-Curves • Dual Ice Drift Zones • Ridge Jump',
                 tier: 'Winter',
                 theme: 'alpine',
-                roadWidth: 16,
-                medals: { bronze: 36000, silver: 28000, gold: 22000, author: 18500 },
-                checkpoints: [0.30, 0.68],
-                boosts: [0.18, 0.56],
-                rings: [0.42],
-                jumps: [{ t: 0.60, launchVy: 18, gap: 0.045 }],
-                iceZones: [{ start: 0.25, end: 0.45 }],
+                roadWidth: 16.5,
+                bankStrength: 0.24,
+                medals: { bronze: 58000, silver: 47500, gold: 39500, author: 34800 },
+                checkpoints: [0.22, 0.50, 0.76],
+                boosts: [0.10, 0.53, 0.88],
+                rings: [0.57, 0.92],
+                jumps: [
+                    // Takeoff at t=0.56 (y ~ 28), lands at t=0.615 onto a fast downhill slope (24 -> 15 -> 7)
+                    { t: 0.56, launchVy: 20.0, gap: 0.046 }
+                ],
+                iceZones: [
+                    { start: 0.25, end: 0.42 },
+                    { start: 0.78, end: 0.87 }
+                ],
                 points: [
-                    [-120, 4, 185], [-120, 4, 25], [-115, 8, -130],
-                    [-75, 10, -170], [65, 12, -170], [105, 10, -130],
-                    [105, 6, -30], [65, 4, 10], [-75, 4, 10]
-                ]
-            },
-            {
-                id: 'winter_2',
-                name: 'Winter 2',
-                tier: 'Winter',
-                theme: 'alpine',
-                roadWidth: 15.5,
-                medals: { bronze: 44000, silver: 36000, gold: 30000, author: 26500 },
-                checkpoints: [0.32, 0.68],
-                boosts: [0.16, 0.54, 0.84],
-                rings: [0.40],
-                jumps: [{ t: 0.58, launchVy: 19, gap: 0.048 }],
-                iceZones: [{ start: 0.20, end: 0.42 }, { start: 0.72, end: 0.88 }],
-                points: [
-                    [-70, 6, 200], [-70, 10, 40], [-65, 14, -125],
-                    [-25, 16, -170], [55, 16, -170], [95, 14, -125],
-                    [95, 8, 20], [95, 4, 155]
-                ]
-            },
-            {
-                id: 'winter_3',
-                name: 'Winter 3',
-                tier: 'Winter',
-                theme: 'alpine',
-                roadWidth: 15.5,
-                medals: { bronze: 58000, silver: 48000, gold: 41000, author: 37500 },
-                checkpoints: [0.24, 0.52, 0.78],
-                boosts: [0.14, 0.48, 0.82],
-                rings: [0.34, 0.68],
-                jumps: [{ t: 0.52, launchVy: 20, gap: 0.050 }],
-                iceZones: [{ start: 0.28, end: 0.46 }, { start: 0.70, end: 0.86 }],
-                points: [
-                    [-90, 4, -160], [-90, 6, 0],    [-85, 8, 110],
-                    [-45, 9, 150],  [25, 11, 150],  [65, 15, 110],
-                    [65, 22, -35],  [25, 25, -75],  [-10, 25, -75],
-                    [-40, 23, -35], [-40, 21, 100], [-40, 8, 225]
-                ]
-            },
-            {
-                id: 'winter_4',
-                name: 'Winter 4',
-                tier: 'Winter',
-                theme: 'alpine',
-                roadWidth: 16,
-                medals: { bronze: 40000, silver: 32000, gold: 25500, author: 21000 },
-                checkpoints: [0.28, 0.64],
-                boosts: [0.15, 0.52, 0.84],
-                rings: [0.38],
-                jumps: [{ t: 0.56, launchVy: 19, gap: 0.048 }],
-                iceZones: [{ start: 0.18, end: 0.36 }, { start: 0.68, end: 0.84 }],
-                points: [
-                    [-100, 6, -160], [-100, 8, 0], [-95, 8, 130],
-                    [-55, 6, 170], [100, 4, 170], [140, 4, 130],
-                    [140, 6, 70], [100, 8, 35], [25, 10, 35],
-                    [-15, 12, -5], [-15, 12, -145]
-                ]
-            },
-            {
-                id: 'winter_5',
-                name: 'Winter 5',
-                tier: 'Winter',
-                theme: 'alpine',
-                roadWidth: 16,
-                medals: { bronze: 38000, silver: 30000, gold: 23500, author: 19500 },
-                checkpoints: [0.30, 0.68],
-                boosts: [0.16, 0.48, 0.82],
-                rings: [0.32, 0.66],
-                jumps: [{ t: 0.50, launchVy: 20, gap: 0.050 }],
-                iceZones: [{ start: 0.24, end: 0.44 }, { start: 0.66, end: 0.84 }],
-                points: [
-                    [-215, 26, -30], [-100, 20, -25], [-55, 16, 20],
-                    [40, 12, 20], [80, 10, -20], [185, 6, -20],
-                    [225, 5, 15], [215, 4, 60], [115, 4, 65]
+                    [-160, 6, 210],   // 0.00: Clean straight launch
+                    [-160, 6, 95],    // 0.08: Boost straight into rhythmic S-curve
+                    [-130, 8, 10],    // 0.15: Gentle S-curve right
+                    [-165, 10, -75],  // 0.22: CP1 before Glacier Ice Sweeper
+                    [-155, 12, -165], // 0.29: Wide translucent ice drift entry
+                    [-75,  14, -215], // 0.36: Ice apex (safe outside vs. fast inside slide)
+                    [25,   17, -195], // 0.43: Grip regain & uphill climb
+                    [95,   24, -140], // 0.50: CP2 summit runway before ridge jump
+                    [135,  28, -55],  // 0.56: Ridge jump takeoff
+                    [145,  23, 35],   // 0.62: Downward-sloped landing zone
+                    [125,  14, 120],  // 0.69: Fast downhill sweep
+                    [65,   8, 175],   // 0.76: CP3 before final ice hairpin
+                    [-25,  6, 175],   // 0.82: Second ice drift corner
+                    [-75,  5, 110],   // 0.88: Exit onto final boost straight
+                    [-75,  4, -10],   // 0.94: Turbo ring sprint
+                    [-75,  4, -125]   // 1.00: Checkered finish gate
                 ]
             },
 
-            // --- DESERT CAMPAIGN (5 Distinct Layouts with Gradual Sweeping Turns) ---
+            // TRACK 3: DESERT 01 — CANYON RUSH
+            // Features:
+            // - High-speed canyon launch into twin banked parabolic bowls
+            // - CP1 before a technical desert switchback chicane (rewards braking & clipping kerbs)
+            // - CP2 before a high-velocity canyon chasm jump with a steep downhill landing ramp
+            // - CP3 leading into a sweeping banked finale and aerial boost-ring finish
             {
-                id: 'desert_1',
-                name: 'Desert 1',
-                tier: 'Desert',
-                theme: 'desert',
-                roadWidth: 16,
-                medals: { bronze: 45000, silver: 37000, gold: 31000, author: 27800 },
-                checkpoints: [0.30, 0.66],
-                boosts: [0.16, 0.54, 0.84],
-                rings: [0.38],
-                jumps: [{ t: 0.58, launchVy: 19, gap: 0.048 }],
-                iceZones: [],
-                points: [
-                    [-175, 8, -115], [-45, 8, -115], [-10, 6, -75],
-                    [-10, 4, 50], [30, 4, 90], [105, 6, 90],
-                    [145, 8, 50], [145, 10, -30], [105, 10, -70],
-                    [30, 8, -65]
-                ]
-            },
-            {
-                id: 'desert_2',
-                name: 'Desert 2',
+                id: 'desert_01_canyon',
+                name: 'Desert 01 — Canyon Rush',
+                subtitle: 'Parabolic Bowls • Canyon Chasm Jump • Final Ring Launch',
                 tier: 'Desert',
                 theme: 'canyon',
-                roadWidth: 15.5,
-                medals: { bronze: 52000, silver: 43000, gold: 36000, author: 31800 },
-                checkpoints: [0.26, 0.56, 0.82],
-                boosts: [0.14, 0.50, 0.80],
-                rings: [0.36, 0.68],
-                jumps: [{ t: 0.54, launchVy: 20, gap: 0.050 }],
+                roadWidth: 16.5,
+                bankStrength: 0.30,
+                medals: { bronze: 56000, silver: 45500, gold: 38000, author: 33500 },
+                checkpoints: [0.27, 0.54, 0.80],
+                boosts: [0.12, 0.57, 0.85],
+                rings: [0.61, 0.93],
+                jumps: [
+                    // Canyon Chasm Jump: takeoff at t=0.60 (y ~ 26), lands at t=0.655 on downhill slope (22 -> 12 -> 5)
+                    { t: 0.60, launchVy: 21.0, gap: 0.048 },
+                    // Dramatic Final Finish Jump right before finish arch at t=0.92
+                    { t: 0.91, launchVy: 17.5, gap: 0.038 }
+                ],
                 iceZones: [],
                 points: [
-                    [-155, 14, -145], [-55, 14, -145], [-20, 12, -110],
-                    [-20, 10, -60],   [-55, 10, -25],  [-125, 8, -25],
-                    [-160, 8, 10],    [-160, 6, 45],   [-125, 6, 80],
-                    [-30, 6, 80],     [60, 18, 155],   [160, 18, 155],
-                    [200, 16, 120],   [200, 14, 60],   [160, 10, 25],
-                    [80, 6, 25]
-                ]
-            },
-            {
-                id: 'desert_3',
-                name: 'Desert 3',
-                tier: 'Desert',
-                theme: 'desert',
-                roadWidth: 17,
-                medals: { bronze: 38000, silver: 31000, gold: 25500, author: 21500 },
-                checkpoints: [0.30, 0.65],
-                boosts: [0.16, 0.48, 0.80],
-                rings: [0.28, 0.62],
-                jumps: [{ t: 0.52, launchVy: 22, gap: 0.056 }],
-                iceZones: [],
-                points: [
-                    [0, 6, 220], [0, 12, 100], [0, 18, -20],
-                    [0, 14, -150], [0, 8, -280]
-                ]
-            },
-            {
-                id: 'desert_4',
-                name: 'Desert 4',
-                tier: 'Desert',
-                theme: 'canyon',
-                roadWidth: 15.5,
-                medals: { bronze: 42000, silver: 34000, gold: 27500, author: 23000 },
-                checkpoints: [0.28, 0.64],
-                boosts: [0.15, 0.52, 0.82],
-                rings: [0.38, 0.70],
-                jumps: [{ t: 0.56, launchVy: 20, gap: 0.050 }],
-                iceZones: [],
-                points: [
-                    [-180, 4, 140], [-180, 8, 20], [-150, 14, -80],
-                    [-60, 20, -130], [60, 22, -130], [170, 16, -90],
-                    [260, 10, -50]
-                ]
-            },
-            {
-                id: 'desert_5',
-                name: 'Desert 5',
-                tier: 'Desert',
-                theme: 'volcanic',
-                roadWidth: 16,
-                medals: { bronze: 50000, silver: 41000, gold: 34500, author: 30500 },
-                checkpoints: [0.28, 0.64],
-                boosts: [0.16, 0.48, 0.82],
-                rings: [0.34, 0.68],
-                jumps: [{ t: 0.50, launchVy: 21, gap: 0.052 }],
-                iceZones: [],
-                points: [
-                    [-215, 4, -45], [-140, 4, -45], [-105, 5, -15],
-                    [-105, 6, 15],  [-140, 6, 45],  [-205, 6, 45],
-                    [-205, 8, 0],   [-145, 19, 0],  [-60, 21, 0],
-                    [105, 16, 0],   [135, 12, -55], [205, 10, -55],
-                    [240, 8, -20],  [240, 6, 20],   [205, 6, 55],
-                    [130, 6, 55]
+                    [-240, 8, -140],  // 0.00: Clean straight canyon start
+                    [-115, 8, -140],  // 0.08: Early boost pad straight
+                    [-10,  10, -110], // 0.15: High-speed banked parabolic bowl #1
+                    [45,   12, -25],  // 0.21: Bowl apex
+                    [10,   11, 60],   // 0.27: CP1 before technical canyon switchback
+                    [-75,  9, 85],    // 0.34: Braking & drifting switchback left
+                    [-145, 9, 145],   // 0.41: Switchback right apex
+                    [-110, 13, 225],  // 0.48: Climbing out of canyon floor
+                    [-15,  21, 240],  // 0.54: CP2 straight runway toward chasm jump
+                    [85,   26, 220],  // 0.60: Canyon Chasm takeoff
+                    [175,  21, 175],  // 0.66: Steep downhill landing transition
+                    [225,  11, 95],   // 0.73: Sweeping banked bowl #2
+                    [205,  6, -5],    // 0.80: CP3 before final straightaway
+                    [145,  6, -85],   // 0.86: Boost strip alignment
+                    [75,   8, -145],  // 0.91: Final jump ramp through turbo ring
+                    [-10,  5, -215]   // 1.00: Dramatic downhill landing into finish gate
                 ]
             }
         ];
@@ -934,7 +667,6 @@ index
             ctx.fillRect(0, 0, 64, 64);
             ctx.fillStyle = '#f8fafc';
             ctx.fillRect(0, 64, 64, 64);
-            // Subtle bevel highlight
             ctx.fillStyle = 'rgba(255,255,255,0.18)';
             ctx.fillRect(0, 0, 10, 128);
             const tex = new THREE.CanvasTexture(c);
@@ -950,12 +682,10 @@ index
             const ctx = c.getContext('2d');
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(0, 0, 128, 128);
-            // High-contrast orange/white chevron warning stripe along upper beam
             ctx.fillStyle = '#f97316';
             ctx.fillRect(0, 12, 128, 36);
             ctx.fillStyle = '#f8fafc';
             ctx.fillRect(0, 62, 128, 14);
-            // Metallic seam lines
             ctx.fillStyle = '#0f172a';
             ctx.fillRect(0, 0, 128, 6);
             ctx.fillRect(0, 118, 128, 10);
@@ -1005,12 +735,44 @@ index
             return tex;
         }
 
+        function createChevronSignTexture(turnDir) {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, 118, 118);
+
+            // Draw high-contrast directional chevron pointing Left (-1) or Right (+1)
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath();
+            if (turnDir > 0) {
+                // Right chevron >>
+                ctx.moveTo(28, 24); ctx.lineTo(68, 64); ctx.lineTo(28, 104);
+                ctx.lineTo(52, 104); ctx.lineTo(92, 64); ctx.lineTo(52, 24);
+            } else {
+                // Left chevron <<
+                ctx.moveTo(100, 24); ctx.lineTo(60, 64); ctx.lineTo(100, 104);
+                ctx.lineTo(76, 104); ctx.lineTo(36, 64); ctx.lineTo(76, 24);
+            }
+            ctx.closePath();
+            ctx.fill();
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
         const textures = {
             road: createRoadTexture(),
             kerb: createKerbTexture(),
             rail: createRailTexture(),
             checker: createCheckerTexture(),
-            boost: createBoostTexture()
+            boost: createBoostTexture(),
+            chevronLeft: createChevronSignTexture(-1),
+            chevronRight: createChevronSignTexture(1)
         };
 
         /**
@@ -1021,9 +783,9 @@ index
         const MEMORY_RECORDS = {};
 
         const CAMERA_MODES = [
-            { name: 'Chase', dist: 14.5, height: 6.2, lookAhead: 12 },
-            { name: 'Close', dist: 9.8, height: 4.2, lookAhead: 14 },
-            { name: 'Far', dist: 21.0, height: 9.5, lookAhead: 10 }
+            { name: 'Chase', dist: 15.0, height: 6.4, lookAhead: 12 },
+            { name: 'Close', dist: 10.2, height: 4.4, lookAhead: 14 },
+            { name: 'Far', dist: 21.5, height: 9.8, lookAhead: 10 }
         ];
 
         const GAME = {
@@ -1035,10 +797,12 @@ index
             isRacing: false,
             boostTimer: 0,
             isDrifting: false,
+            isOnIce: false,
             isOffRoad: false,
             ghostEnabled: true,
             cameraMode: 0,
             nextCpIdx: 0,
+            lastPassedCpFrameIdx: 2,
             currentSplits: [],
             pbData: null,
             currentGhostFrames: [],
@@ -1052,10 +816,10 @@ index
             acceleration: 56,
             braking: 76,
             coastFriction: 0.991,
-            gripLateral: 0.72,
-            driftLateral: 0.952,
+            gripLateral: 0.68,
+            driftLateral: 0.992,
             turnRate: 1.85,
-            driftTurnMult: 2.45,
+            driftTurnMult: 1.58,
             highSpeedSteerFloor: 0.58,
             railFriction: 0.965
         };
@@ -1080,136 +844,160 @@ index
 
             const bodyMat = isGhost
                 ? new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
-                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.25, metalness: 0.35 });
+                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.24, metalness: 0.38, flatShading: true });
+
+            const bodyDarkMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.32, metalness: 0.35, flatShading: true });
 
             const accentMat = isGhost
                 ? new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.35 })
-                : new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 });
+                : new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.22, flatShading: true });
 
             const carbonMat = isGhost
                 ? new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 })
-                : new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.5 });
+                : new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.55, flatShading: true });
+
+            const trimDarkMat = isGhost
+                ? new THREE.MeshBasicMaterial({ color: 0x0369a1, transparent: true, opacity: 0.35 })
+                : new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.65, metalness: 0.4, flatShading: true });
 
             const glassMat = isGhost
                 ? new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.4 })
-                : new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.12, metalness: 0.85 });
+                : new THREE.MeshStandardMaterial({ color: 0x0c192c, roughness: 0.1, metalness: 0.9, flatShading: true });
 
-            // Main sculpted central monocoque chassis
-            const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.5, 4.25), bodyMat);
-            chassis.position.set(0, 0.54, 0.05);
-            chassis.castShadow = !isGhost;
-            chassis.receiveShadow = !isGhost;
-            group.add(chassis);
-
-            // Sloped aerodynamic front nose cone
-            const noseCone = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.34, 1.15), bodyMat);
-            noseCone.position.set(0, 0.46, -2.02);
-            noseCone.rotation.x = 0.14;
-            noseCone.castShadow = !isGhost;
-            group.add(noseCone);
-
-            // Racing hood stripe
-            const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 1.65), accentMat);
-            hoodStripe.position.set(0, 0.72, -1.45);
-            hoodStripe.rotation.x = 0.08;
-            group.add(hoodStripe);
-
-            // Front carbon splitter & side skirts
-            const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.08, 0.68), carbonMat);
-            splitter.position.set(0, 0.28, -2.28);
-            group.add(splitter);
-
-            const skirtGeo = new THREE.BoxGeometry(0.14, 0.12, 2.35);
-            const skirtL = new THREE.Mesh(skirtGeo, carbonMat);
-            skirtL.position.set(-1.08, 0.3, 0);
-            group.add(skirtL);
-
-            const skirtR = skirtL.clone();
-            skirtR.position.x = 1.08;
-            group.add(skirtR);
-
-            // Sculpted side pods & wheel fenders
-            const sidePodGeo = new THREE.BoxGeometry(0.28, 0.38, 2.2);
-            const podL = new THREE.Mesh(sidePodGeo, bodyMat);
-            podL.position.set(-1.0, 0.52, 0.05);
-            group.add(podL);
-
-            const podR = podL.clone();
-            podR.position.x = 1.0;
-            group.add(podR);
-
-            // Angled glass cockpit canopy & roof intake scoop
-            const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.48, 1.85), glassMat);
-            canopy.position.set(0, 0.96, 0.15);
-            canopy.castShadow = !isGhost;
-            group.add(canopy);
-
-            const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.1, 1.25), bodyMat);
-            roofCap.position.set(0, 1.22, 0.25);
-            group.add(roofCap);
-
-            const roofScoop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.65), carbonMat);
-            roofScoop.position.set(0, 1.45, 0.45);
-            group.add(roofScoop);
-
-            // Rear engine deck & GT wing with endplates
-            const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 1.1), carbonMat);
-            rearDeck.position.set(0, 0.96, 1.5);
-            group.add(rearDeck);
-
-            const wing = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.1, 0.44), bodyMat);
-            wing.position.set(0, 1.34, 1.92);
-            wing.rotation.x = -0.08;
-            wing.castShadow = !isGhost;
-            group.add(wing);
-
-            const endplateGeo = new THREE.BoxGeometry(0.08, 0.34, 0.56);
-            const endplateL = new THREE.Mesh(endplateGeo, carbonMat);
-            endplateL.position.set(-1.14, 1.34, 1.92);
-            group.add(endplateL);
-
-            const endplateR = endplateL.clone();
-            endplateR.position.x = 1.14;
-            group.add(endplateR);
-
-            const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.38, 0.26), carbonMat);
-            strutL.position.set(-0.62, 1.14, 1.9);
-            group.add(strutL);
-
-            const strutR = strutL.clone();
-            strutR.position.x = 0.62;
-            group.add(strutR);
-
-            // Headlights, Taillights & Rear Diffuser Fins
-            if (!isGhost) {
-                const headMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
-                const headL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.08), headMat);
-                headL.position.set(-0.62, 0.64, -2.46);
-                group.add(headL);
-
-                const headR = headL.clone();
-                headR.position.x = 0.62;
-                group.add(headR);
-
-                const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-                const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 0.08), tailMat);
-                tailBar.position.set(0, 0.78, 2.18);
-                group.add(tailBar);
-
-                for (let f = -0.6; f <= 0.6; f += 0.4) {
-                    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.32), carbonMat);
-                    fin.position.set(f, 0.36, 2.12);
-                    group.add(fin);
+            const addPart = (geo, mat, pos, rot = [0, 0, 0], cast = true) => {
+                const m = new THREE.Mesh(geo, mat);
+                m.position.set(pos[0], pos[1], pos[2]);
+                m.rotation.set(rot[0], rot[1], rot[2]);
+                if (!isGhost) {
+                    m.castShadow = cast;
+                    m.receiveShadow = true;
                 }
+                group.add(m);
+                return m;
+            };
+
+            // 1. Central Floorpan & Monocoque Tub
+            addPart(new THREE.BoxGeometry(1.74, 0.14, 4.45), trimDarkMat, [0, 0.30, 0.02], [0, 0, 0], false);
+            addPart(new THREE.BoxGeometry(1.66, 0.38, 3.85), bodyMat, [0, 0.54, 0.08]);
+
+            // 2. Sculpted Front Fascia, Grille & Sloped Hood
+            addPart(new THREE.BoxGeometry(2.22, 0.07, 0.72), carbonMat, [0, 0.27, -2.26], [0.03, 0, 0]);
+            addPart(new THREE.BoxGeometry(0.07, 0.22, 0.55), carbonMat, [-1.11, 0.36, -2.18]);
+            addPart(new THREE.BoxGeometry(0.07, 0.22, 0.55), carbonMat, [1.11, 0.36, -2.18]);
+
+            addPart(new THREE.BoxGeometry(1.98, 0.28, 0.52), bodyMat, [0, 0.45, -2.24], [0.08, 0, 0]);
+            addPart(new THREE.BoxGeometry(1.06, 0.20, 0.14), trimDarkMat, [0, 0.41, -2.46], [0.08, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.34, 0.16, 0.14), trimDarkMat, [-0.78, 0.41, -2.42], [0.08, 0.22, 0], false);
+            addPart(new THREE.BoxGeometry(0.34, 0.16, 0.14), trimDarkMat, [0.78, 0.41, -2.42], [0.08, -0.22, 0], false);
+
+            addPart(new THREE.BoxGeometry(1.38, 0.24, 1.48), bodyMat, [0, 0.67, -1.62], [0.16, 0, 0]);
+            addPart(new THREE.BoxGeometry(0.34, 0.26, 1.38), bodyMat, [-0.82, 0.68, -1.58], [0.12, 0, -0.06]);
+            addPart(new THREE.BoxGeometry(0.34, 0.26, 1.38), bodyMat, [0.82, 0.68, -1.58], [0.12, 0, 0.06]);
+
+            addPart(new THREE.BoxGeometry(0.32, 0.05, 0.44), trimDarkMat, [-0.34, 0.80, -1.52], [0.17, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.32, 0.05, 0.44), trimDarkMat, [0.34, 0.80, -1.52], [0.17, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.24, 0.04, 1.54), accentMat, [0, 0.80, -1.62], [0.16, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.06, 0.04, 1.54), accentMat, [-0.18, 0.80, -1.62], [0.16, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.06, 0.04, 1.54), accentMat, [0.18, 0.80, -1.62], [0.16, 0, 0], false);
+
+            // 3. Flared Wheel Arches & Side Skirts
+            const buildFenderFlare = (xSign, zPos) => {
+                addPart(new THREE.BoxGeometry(0.28, 0.12, 0.68), bodyDarkMat, [xSign * 1.12, 0.88, zPos]);
+                addPart(new THREE.BoxGeometry(0.28, 0.34, 0.24), bodyDarkMat, [xSign * 1.12, 0.72, zPos - 0.42], [0.48, 0, 0]);
+                addPart(new THREE.BoxGeometry(0.28, 0.34, 0.24), bodyDarkMat, [xSign * 1.12, 0.72, zPos + 0.42], [-0.48, 0, 0]);
+                addPart(new THREE.BoxGeometry(0.36, 0.42, 0.96), trimDarkMat, [xSign * 0.92, 0.62, zPos], [0, 0, 0], false);
+            };
+            buildFenderFlare(-1, -1.35);
+            buildFenderFlare(1, -1.35);
+            buildFenderFlare(-1, 1.35);
+            buildFenderFlare(1, 1.35);
+
+            [-1, 1].forEach(side => {
+                addPart(new THREE.BoxGeometry(0.22, 0.10, 1.92), carbonMat, [side * 1.12, 0.28, 0]);
+                addPart(new THREE.BoxGeometry(0.08, 0.18, 0.45), carbonMat, [side * 1.21, 0.34, 0.68], [0, side * 0.12, 0]);
+                addPart(new THREE.BoxGeometry(0.22, 0.34, 1.72), bodyMat, [side * 0.96, 0.56, 0.02]);
+                addPart(new THREE.BoxGeometry(0.26, 0.14, 1.85), bodyMat, [side * 1.02, 0.76, 0.05], [0, 0, -side * 0.14]);
+                addPart(new THREE.BoxGeometry(0.16, 0.28, 0.46), trimDarkMat, [side * 1.06, 0.60, 0.66], [0, -side * 0.18, 0], false);
+            });
+
+            // 4. Greenhouse Cabin & Roof Scoop
+            addPart(new THREE.BoxGeometry(1.36, 0.44, 1.78), glassMat, [0, 0.96, 0.14]);
+            addPart(new THREE.BoxGeometry(1.26, 0.48, 0.10), glassMat, [0, 0.97, -0.78], [-0.52, 0, 0]);
+            addPart(new THREE.BoxGeometry(0.11, 0.54, 0.14), carbonMat, [-0.66, 0.98, -0.76], [-0.52, 0, -0.14]);
+            addPart(new THREE.BoxGeometry(0.11, 0.54, 0.14), carbonMat, [0.66, 0.98, -0.76], [-0.52, 0, 0.14]);
+
+            addPart(new THREE.BoxGeometry(1.24, 0.09, 1.22), bodyMat, [0, 1.21, 0.22]);
+            addPart(new THREE.BoxGeometry(0.24, 0.03, 1.24), accentMat, [0, 1.26, 0.22], [0, 0, 0], false);
+            addPart(new THREE.BoxGeometry(0.34, 0.17, 0.68), carbonMat, [0, 1.32, 0.36]);
+            addPart(new THREE.BoxGeometry(0.24, 0.11, 0.08), trimDarkMat, [0, 1.32, 0.01], [0, 0, 0], false);
+
+            addPart(new THREE.BoxGeometry(1.16, 0.36, 0.12), glassMat, [0, 1.02, 1.05], [0.68, 0, 0]);
+            for (let l = 0; l < 3; l++) {
+                addPart(new THREE.BoxGeometry(1.08, 0.04, 0.14), carbonMat, [0, 1.12 - l * 0.09, 0.92 + l * 0.14], [0.35, 0, 0], false);
+            }
+            addPart(new THREE.BoxGeometry(0.16, 0.42, 0.72), bodyMat, [-0.66, 0.99, 0.88], [0.45, 0, -0.12]);
+            addPart(new THREE.BoxGeometry(0.16, 0.42, 0.72), bodyMat, [0.66, 0.99, 0.88], [0.45, 0, 0.12]);
+
+            [-1, 1].forEach(side => {
+                addPart(new THREE.BoxGeometry(0.18, 0.05, 0.08), carbonMat, [side * 0.88, 0.84, -0.58], [0, 0, side * 0.25]);
+                addPart(new THREE.BoxGeometry(0.22, 0.13, 0.16), bodyMat, [side * 1.00, 0.88, -0.56], [0, -side * 0.18, 0]);
+            });
+
+            // 5. Rear Haunches, Swan-Neck GT Wing, Diffuser & Exhausts
+            addPart(new THREE.BoxGeometry(1.68, 0.26, 0.95), bodyMat, [0, 0.76, 1.66]);
+            addPart(new THREE.BoxGeometry(1.16, 0.08, 0.78), carbonMat, [0, 0.90, 1.62], [0, 0, 0], false);
+            addPart(new THREE.BoxGeometry(1.88, 0.14, 0.24), bodyDarkMat, [0, 0.88, 2.08], [0.24, 0, 0]);
+
+            addPart(new THREE.BoxGeometry(2.34, 0.08, 0.42), carbonMat, [0, 1.36, 1.98], [-0.10, 0, 0]);
+            addPart(new THREE.BoxGeometry(2.30, 0.04, 0.14), accentMat, [0, 1.41, 2.14], [-0.22, 0, 0], false);
+
+            [-1, 1].forEach(side => {
+                addPart(new THREE.BoxGeometry(0.08, 0.44, 0.22), carbonMat, [side * 0.56, 1.12, 1.94], [-0.18, 0, 0]);
+                addPart(new THREE.BoxGeometry(0.07, 0.38, 0.62), bodyMat, [side * 1.18, 1.34, 1.98], [-0.06, 0, 0]);
+                addPart(new THREE.BoxGeometry(0.08, 0.10, 0.58), accentMat, [side * 1.19, 1.50, 1.98], [-0.06, 0, 0], false);
+            });
+
+            addPart(new THREE.BoxGeometry(1.94, 0.30, 0.28), bodyMat, [0, 0.58, 2.12]);
+            addPart(new THREE.BoxGeometry(1.78, 0.24, 0.36), trimDarkMat, [0, 0.36, 2.08], [-0.15, 0, 0], false);
+            for (let f = -0.68; f <= 0.681; f += 0.34) {
+                addPart(new THREE.BoxGeometry(0.05, 0.24, 0.42), carbonMat, [f, 0.35, 2.12], [-0.15, 0, 0], false);
             }
 
-            // Detailed Tires + Metallic Alloy Rims
+            // 6. Emissive Headlights, DRLs, Taillights & Exhaust Tips
+            if (!isGhost) {
+                const headMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+                const drlMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                [-1, 1].forEach(side => {
+                    addPart(new THREE.BoxGeometry(0.42, 0.10, 0.10), headMat, [side * 0.68, 0.61, -2.44], [0.08, -side * 0.16, 0], false);
+                    addPart(new THREE.BoxGeometry(0.44, 0.03, 0.11), drlMat, [side * 0.68, 0.67, -2.43], [0.08, -side * 0.16, 0], false);
+                });
+
+                const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+                const brakeGlowMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5 });
+                addPart(new THREE.BoxGeometry(1.82, 0.08, 0.08), tailMat, [0, 0.73, 2.23], [0, 0, 0], false);
+                [-1, 1].forEach(side => {
+                    addPart(new THREE.BoxGeometry(0.38, 0.12, 0.09), brakeGlowMat, [side * 0.68, 0.73, 2.23], [0, 0, 0], false);
+                });
+
+                const pipeGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.28, 12);
+                pipeGeo.rotateX(Math.PI / 2);
+                const pipeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
+                [-0.42, -0.24, 0.24, 0.42].forEach(px => {
+                    addPart(pipeGeo, pipeMat, [px, 0.34, 2.24], [0, 0, 0], false);
+                });
+            }
+
+            // 7. Detailed Tires, Multi-Spoke Alloy Rims & Brake Calipers
             const wheels = [];
-            const tireGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.4, 20);
+            const tireGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.42, 22);
             tireGeo.rotateZ(Math.PI / 2);
-            const rimGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.42, 12);
-            rimGeo.rotateZ(Math.PI / 2);
-            const hubGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.44, 8);
+            const sidewallGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.43, 18);
+            sidewallGeo.rotateZ(Math.PI / 2);
+            const rimDishGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.41, 14);
+            rimDishGeo.rotateZ(Math.PI / 2);
+            const hubGeo = new THREE.CylinderGeometry(0.10, 0.10, 0.45, 10);
             hubGeo.rotateZ(Math.PI / 2);
 
             const wheelMat = isGhost
@@ -1218,11 +1006,19 @@ index
 
             const rimMat = isGhost
                 ? new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.35 })
-                : new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.75 });
+                : new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.22, metalness: 0.82 });
+
+            const spokeMat = isGhost
+                ? rimMat
+                : new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 });
 
             const hubMat = isGhost
                 ? rimMat
-                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.3 });
+                : new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.5 });
+
+            const caliperMat = isGhost
+                ? rimMat
+                : new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
 
             const wheelOffsets = [
                 [-1.12, 0.48, -1.35],
@@ -1231,7 +1027,7 @@ index
                 [1.15, 0.48, 1.35]
             ];
 
-            wheelOffsets.forEach(off => {
+            wheelOffsets.forEach((off, wIdx) => {
                 const wheelPivot = new THREE.Group();
                 wheelPivot.position.set(off[0], off[1], off[2]);
 
@@ -1239,11 +1035,27 @@ index
                 tire.castShadow = !isGhost;
                 wheelPivot.add(tire);
 
-                const rim = new THREE.Mesh(rimGeo, rimMat);
+                const sidewall = new THREE.Mesh(sidewallGeo, spokeMat);
+                wheelPivot.add(sidewall);
+
+                const rim = new THREE.Mesh(rimDishGeo, rimMat);
                 wheelPivot.add(rim);
+
+                for (let sp = 0; sp < 5; sp++) {
+                    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.055, 0.56), spokeMat);
+                    spoke.rotation.x = (sp / 5) * Math.PI;
+                    wheelPivot.add(spoke);
+                }
 
                 const hub = new THREE.Mesh(hubGeo, hubMat);
                 wheelPivot.add(hub);
+
+                if (!isGhost) {
+                    const sideSign = wIdx % 2 === 0 ? -1 : 1;
+                    const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.16), caliperMat);
+                    caliper.position.set(sideSign * 0.12, 0.14, 0.16);
+                    wheelPivot.add(caliper);
+                }
 
                 group.add(wheelPivot);
                 wheels.push(wheelPivot);
@@ -1252,10 +1064,10 @@ index
             let thrusterMesh = null;
             if (!isGhost) {
                 thrusterMesh = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.05, 0.18, 0.28),
+                    new THREE.BoxGeometry(1.12, 0.16, 0.26),
                     new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
                 );
-                thrusterMesh.position.set(0, 0.54, 2.22);
+                thrusterMesh.position.set(0, 0.36, 2.28);
                 thrusterMesh.visible = false;
                 group.add(thrusterMesh);
             }
@@ -1315,7 +1127,15 @@ index
         const skidPool = [];
         const skidGeo = new THREE.PlaneGeometry(0.45, 1.35);
         skidGeo.rotateX(-Math.PI / 2);
-        const skidMat = new THREE.MeshBasicMaterial({ color: 0x090d16, transparent: true, opacity: 0.42, depthWrite: false });
+        const skidMat = new THREE.MeshBasicMaterial({
+            color: 0x090d16,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+        });
         for (let i = 0; i < 260; i++) {
             const s = new THREE.Mesh(skidGeo, skidMat);
             s.visible = false;
@@ -1324,12 +1144,15 @@ index
         }
         let skidIdx = 0;
 
-        function placeSkidMark(pos, yaw) {
+        function placeSkidMark(pos, yaw, pitch = 0, bank = 0) {
             const s = skidPool[skidIdx];
             skidIdx = (skidIdx + 1) % skidPool.length;
             s.position.copy(pos);
-            s.position.y += 0.04;
+            s.position.y += 0.05;
+            s.rotation.order = 'YXZ';
             s.rotation.y = yaw;
+            s.rotation.x = pitch;
+            s.rotation.z = -bank;
             s.visible = true;
         }
 
@@ -1341,7 +1164,7 @@ index
 
         /**
          * ============================================================================
-         * 6. TRACK GEOMETRY & DISTINCT ENVIRONMENT THEMES
+         * 6. TRACK GEOMETRY (BANKED CORNERS, WAYFINDING CHEVRONS & SCENERY FRAMING)
          * ============================================================================
          */
         const trackGroup = new THREE.Group();
@@ -1391,34 +1214,39 @@ index
             return new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
         }
 
-        function rebuildEnvironmentBackdrop(sampledFrames, theme) {
+        function rebuildEnvironmentBackdrop(sampledFrames, theme, scaledWidth = 21.6) {
             clearGroup(envGroup);
 
-            // Clean, crisp mountain valley palettes tailored to each track theme
             const palettes = {
                 beach: {
                     skyTop: 0x0284c7, skyMid: 0x38bdf8, skyBot: 0xbae6fd, fog: 0x93c5fd,
-                    valleyFloor: 0x22c55e, valleySlope: 0x15803d, rock: 0x475569, snow: 0xf8fafc, tree: 0x166534
+                    valleyFloor: 0x22c55e, valleySlope: 0x15803d, rock: 0x475569, snow: 0xf8fafc, tree: 0x166534,
+                    propAccent: 0xf97316, propSecondary: 0xfacc15
                 },
                 alpine: {
                     skyTop: 0x0369a1, skyMid: 0x7dd3fc, skyBot: 0xf0f9ff, fog: 0xe0f2fe,
-                    valleyFloor: 0xe2e8f0, valleySlope: 0xcbd5e1, rock: 0x475569, snow: 0xffffff, tree: 0x065f46
+                    valleyFloor: 0xe2e8f0, valleySlope: 0xcbd5e1, rock: 0x475569, snow: 0xffffff, tree: 0x065f46,
+                    propAccent: 0x38bdf8, propSecondary: 0xf8fafc
                 },
                 desert: {
                     skyTop: 0xd97706, skyMid: 0xfbbf24, skyBot: 0xfef3c7, fog: 0xfde68a,
-                    valleyFloor: 0xd97706, valleySlope: 0xb45309, rock: 0x9a3412, snow: 0xfed7aa, tree: 0x3f6212
+                    valleyFloor: 0xd97706, valleySlope: 0xb45309, rock: 0x9a3412, snow: 0xfed7aa, tree: 0x3f6212,
+                    propAccent: 0xea580c, propSecondary: 0xfde047
                 },
                 canyon: {
                     skyTop: 0xc2410c, skyMid: 0xfb923c, skyBot: 0xffedd5, fog: 0xfed7aa,
-                    valleyFloor: 0xc2410c, valleySlope: 0x9a3412, rock: 0x7c2d12, snow: 0xfdba74, tree: 0x365314
+                    valleyFloor: 0xc2410c, valleySlope: 0x9a3412, rock: 0x7c2d12, snow: 0xfdba74, tree: 0x365314,
+                    propAccent: 0xdc2626, propSecondary: 0xfb923c
                 },
                 volcanic: {
                     skyTop: 0x09090b, skyMid: 0x27272a, skyBot: 0x7c2d12, fog: 0x292524,
-                    valleyFloor: 0x18181b, valleySlope: 0x27272a, rock: 0x09090b, snow: 0xea580c, tree: 0x3f3f46
+                    valleyFloor: 0x18181b, valleySlope: 0x27272a, rock: 0x09090b, snow: 0xea580c, tree: 0x3f3f46,
+                    propAccent: 0xf97316, propSecondary: 0xef4444
                 },
                 neon: {
                     skyTop: 0x020617, skyMid: 0x0f172a, skyBot: 0x1e1b4b, fog: 0x090d16,
-                    valleyFloor: 0x090d16, valleySlope: 0x0f172a, rock: 0x1e293b, snow: 0x38bdf8, tree: 0x0284c7
+                    valleyFloor: 0x090d16, valleySlope: 0x0f172a, rock: 0x1e293b, snow: 0x38bdf8, tree: 0x0284c7,
+                    propAccent: 0x38bdf8, propSecondary: 0xe879f9
                 }
             };
 
@@ -1429,13 +1257,12 @@ index
             // 1. Clean Sky Gradient Dome (1 draw call)
             envGroup.add(createSkyGradientDome(pal.skyTop, pal.skyMid, pal.skyBot));
 
-            // Track bounding center
             let sumX = 0, sumZ = 0;
             sampledFrames.forEach(f => { sumX += f.pos.x; sumZ += f.pos.z; });
             const centerX = sumX / sampledFrames.length;
             const centerZ = sumZ / sampledFrames.length;
 
-            // 2. Sculpted Low-Poly Mountain Valley Terrain (1 draw call, vertex-colored)
+            // 2. Sculpted Low-Poly Mountain Valley Terrain (1 draw call)
             const terrainGeo = new THREE.PlaneGeometry(2600, 2600, 44, 44);
             terrainGeo.rotateX(-Math.PI / 2);
             const posAttr = terrainGeo.attributes.position;
@@ -1453,8 +1280,7 @@ index
                 posAttr.setZ(i, vz);
 
                 const distFromCenter = Math.hypot(vx - centerX, vz - centerZ);
-                // Keep the central track valley flat at y = -4, rising smoothly into surrounding mountain walls
-                const rimFactor = Math.max(0, (distFromCenter - 310) / 750);
+                const rimFactor = Math.max(0, (distFromCenter - 320) / 750);
                 const ridgeNoise = Math.sin(vx * 0.011) * Math.cos(vz * 0.011) * 0.5 + 0.5;
                 const secondaryNoise = Math.sin(vx * 0.024 + vz * 0.019) * 0.5 + 0.5;
                 const elevation = Math.pow(rimFactor, 1.55) * (165 + ridgeNoise * 135 + secondaryNoise * 55);
@@ -1484,14 +1310,13 @@ index
             terrainMesh.receiveShadow = true;
             envGroup.add(terrainMesh);
 
-            // 3. Instanced Alpine Mountain Peaks Ring (2 draw calls total for 32 peaks + snow caps)
+            // 3. Instanced Alpine Mountain Peaks Ring
             const peakCount = 32;
             const peakGeo = new THREE.ConeGeometry(1, 1, 6);
             peakGeo.translate(0, 0.5, 0);
             const peakMat = new THREE.MeshStandardMaterial({ color: pal.rock, roughness: 0.88, flatShading: true });
             const peakInst = new THREE.InstancedMesh(peakGeo, peakMat, peakCount);
 
-            // Slightly wider & taller snow cap with polygonOffset to completely eliminate Z-fighting
             const capGeo = new THREE.ConeGeometry(0.382, 0.375, 6);
             capGeo.translate(0, 0.822, 0);
             const capMat = new THREE.MeshStandardMaterial({
@@ -1507,7 +1332,7 @@ index
             const dummy = new THREE.Object3D();
             for (let m = 0; m < peakCount; m++) {
                 const a = (m / peakCount) * Math.PI * 2 + (m % 2) * 0.05;
-                const dist = 540 + (m % 3) * 110;
+                const dist = 560 + (m % 3) * 110;
                 const mx = centerX + Math.cos(a) * dist;
                 const mz = centerZ + Math.sin(a) * dist;
                 const radius = 95 + (m % 4) * 32;
@@ -1523,73 +1348,264 @@ index
             envGroup.add(peakInst);
             envGroup.add(capInst);
 
-            // 4. Instanced Track Support Pillars (1 draw call for all elevated pillars)
-            const pillarTransforms = [];
-            for (let i = 12; i < sampledFrames.length - 12; i += 22) {
+            // 4. Architectural Bridge Pier Columns, Footings, Capitals & Cross-Beams
+            const pierBents = [];
+            const braceTransforms = [];
+            const halfSpan = scaledWidth * 0.34;
+            const bellyOffset = 2.40; // Anchors cleanly under the trapezoidal box-girder belly
+
+            for (let i = 10; i < sampledFrames.length - 10; i += 18) {
                 const f = sampledFrames[i];
-                if (f.isGap || f.pos.y <= 4.5) continue;
-                const colH = f.pos.y + 4.0;
+                // Skip piers near jump gaps or low ground so columns never poke through decks
+                let nearGap = false;
+                for (let g = -6; g <= 6; g++) {
+                    const checkF = sampledFrames[THREE.MathUtils.clamp(i + g, 0, sampledFrames.length - 1)];
+                    if (checkF && checkF.isGap) { nearGap = true; break; }
+                }
+                if (nearGap || f.pos.y <= 5.0) continue;
+
+                const deckBottomY = f.pos.y - bellyOffset;
+                const colH = deckBottomY + 4.0;
+                if (colH <= 1.2) continue;
                 const yaw = Math.atan2(-f.tangent.x, -f.tangent.z);
-                [-5.5, 5.5].forEach(sideOff => {
+
+                [-halfSpan, halfSpan].forEach(sideOff => {
                     const pPos = f.pos.clone().addScaledVector(f.right, sideOff);
-                    pillarTransforms.push({ x: pPos.x, y: f.pos.y - 1.2 - colH * 0.5, z: pPos.z, h: colH, yaw });
+                    pierBents.push({ x: pPos.x, topY: deckBottomY, z: pPos.z, h: colH, yaw });
                 });
+
+                pierBents.push({
+                    isCapBeam: true,
+                    x: f.pos.x,
+                    topY: deckBottomY - 0.35,
+                    z: f.pos.z,
+                    span: halfSpan * 2 + 2.2,
+                    yaw
+                });
+
+                if (colH > 13) {
+                    const midY = (deckBottomY - 4.0) * 0.5;
+                    const diagLen = Math.hypot(halfSpan * 2, colH * 0.55);
+                    const diagAngle = Math.atan2(colH * 0.55, halfSpan * 2);
+                    braceTransforms.push({ x: f.pos.x, y: midY, z: f.pos.z, len: diagLen, yaw, tilt: diagAngle });
+                    braceTransforms.push({ x: f.pos.x, y: midY, z: f.pos.z, len: diagLen, yaw, tilt: -diagAngle });
+                }
             }
-            if (pillarTransforms.length > 0) {
-                const colGeo = new THREE.BoxGeometry(1.5, 1, 1.5);
-                const colMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 });
-                const colInst = new THREE.InstancedMesh(colGeo, colMat, pillarTransforms.length);
-                pillarTransforms.forEach((pt, idx) => {
-                    dummy.position.set(pt.x, pt.y, pt.z);
+
+            const verticalCols = pierBents.filter(p => !p.isCapBeam);
+            const capBeams = pierBents.filter(p => p.isCapBeam);
+
+            if (verticalCols.length > 0) {
+                const colGeo = new THREE.BoxGeometry(1.45, 1, 1.45);
+                const colMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.15 });
+                const colInst = new THREE.InstancedMesh(colGeo, colMat, verticalCols.length);
+
+                const footGeo = new THREE.BoxGeometry(2.6, 1.4, 2.6);
+                const footMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+                const footInst = new THREE.InstancedMesh(footGeo, footMat, verticalCols.length);
+
+                verticalCols.forEach((pt, idx) => {
+                    dummy.position.set(pt.x, pt.topY - pt.h * 0.5, pt.z);
                     dummy.rotation.set(0, pt.yaw, 0);
                     dummy.scale.set(1, pt.h, 1);
                     dummy.updateMatrix();
                     colInst.setMatrixAt(idx, dummy.matrix);
+
+                    dummy.position.set(pt.x, -3.5, pt.z);
+                    dummy.rotation.set(0, pt.yaw, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    footInst.setMatrixAt(idx, dummy.matrix);
                 });
                 envGroup.add(colInst);
+                envGroup.add(footInst);
             }
 
-            // 5. Instanced Low-Poly Mountain Pine Trees (2 draw calls total for 110 trees)
-            function isFarFromTrack(x, z, minDist = 34) {
-                for (let i = 0; i < sampledFrames.length; i += 4) {
+            if (capBeams.length > 0) {
+                const beamGeo = new THREE.BoxGeometry(1, 1.15, 1.85);
+                const beamMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.25 });
+                const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, capBeams.length);
+                capBeams.forEach((cb, idx) => {
+                    dummy.position.set(cb.x, cb.topY, cb.z);
+                    dummy.rotation.set(0, cb.yaw, 0);
+                    dummy.scale.set(cb.span, 1, 1);
+                    dummy.updateMatrix();
+                    beamInst.setMatrixAt(idx, dummy.matrix);
+                });
+                envGroup.add(beamInst);
+            }
+
+            if (braceTransforms.length > 0) {
+                const strutGeo = new THREE.BoxGeometry(1, 0.42, 0.42);
+                const strutMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.55 });
+                const strutInst = new THREE.InstancedMesh(strutGeo, strutMat, braceTransforms.length);
+                braceTransforms.forEach((bt, idx) => {
+                    dummy.position.set(bt.x, bt.y, bt.z);
+                    dummy.rotation.set(0, bt.yaw, bt.tilt);
+                    dummy.scale.set(bt.len, 1, 1);
+                    dummy.updateMatrix();
+                    strutInst.setMatrixAt(idx, dummy.matrix);
+                });
+                envGroup.add(strutInst);
+            }
+
+            // 5. High-Clearance Trackside Lighting Pylons (placed strictly outside outer guardrail)
+            const lightPoles = [];
+            const railOuterOffset = scaledWidth * 0.5 + 0.95; // Matches railThick = 0.95
+            for (let i = 18; i < sampledFrames.length - 18; i += 28) {
+                const f = sampledFrames[i];
+                if (f.isGap) continue;
+                const side = (i / 28) % 2 === 0 ? -1 : 1;
+                const yaw = Math.atan2(-f.tangent.x, -f.tangent.z);
+                const base = f.pos.clone()
+                    .addScaledVector(f.right, side * (railOuterOffset + 0.65))
+                    .addScaledVector(f.up, -0.45);
+                lightPoles.push({ x: base.x, y: base.y, z: base.z, yaw, side });
+            }
+
+            if (lightPoles.length > 0) {
+                const poleGeo = new THREE.CylinderGeometry(0.14, 0.2, 9.6, 6);
+                poleGeo.translate(0, 4.8, 0);
+                const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
+                const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, lightPoles.length);
+
+                const armGeo = new THREE.BoxGeometry(2.2, 0.16, 0.22);
+                const armInst = new THREE.InstancedMesh(armGeo, poleMat, lightPoles.length);
+
+                const lampGeo = new THREE.BoxGeometry(1.15, 0.14, 0.34);
+                const lampMat = new THREE.MeshBasicMaterial({ color: pal.propAccent });
+                const lampInst = new THREE.InstancedMesh(lampGeo, lampMat, lightPoles.length);
+
+                const rightVec = new THREE.Vector3();
+                lightPoles.forEach((lp, idx) => {
+                    dummy.position.set(lp.x, lp.y, lp.z);
+                    dummy.rotation.set(0, lp.yaw, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    poleInst.setMatrixAt(idx, dummy.matrix);
+
+                    rightVec.set(Math.cos(lp.yaw), 0, -Math.sin(lp.yaw));
+                    const armPos = new THREE.Vector3(lp.x, lp.y + 9.4, lp.z).addScaledVector(rightVec, -lp.side * 0.95);
+                    dummy.position.copy(armPos);
+                    dummy.rotation.set(0, lp.yaw, lp.side * 0.14);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    armInst.setMatrixAt(idx, dummy.matrix);
+
+                    const lampPos = new THREE.Vector3(lp.x, lp.y + 9.5, lp.z).addScaledVector(rightVec, -lp.side * 1.45);
+                    dummy.position.copy(lampPos);
+                    dummy.rotation.set(0, lp.yaw, lp.side * 0.14);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    lampInst.setMatrixAt(idx, dummy.matrix);
+                });
+                envGroup.add(poleInst);
+                envGroup.add(armInst);
+                envGroup.add(lampInst);
+            }
+
+            // 6. Theme-Specific Valley Scenery Props (strictly outside track exclusion radius)
+            function isFarFromTrack(x, z, minDist = 48) {
+                for (let i = 0; i < sampledFrames.length; i += 3) {
                     const p = sampledFrames[i].pos;
                     if (Math.hypot(p.x - x, p.z - z) < minDist) return false;
                 }
                 return true;
             }
 
-            const treeCoords = [];
-            for (let t = 0; t < 140 && treeCoords.length < 110; t++) {
-                const a = (t / 140) * Math.PI * 2 + (t % 5) * 0.13;
-                const r = 42 + ((t * 53) % 280);
+            const propCoords = [];
+            for (let t = 0; t < 190 && propCoords.length < 130; t++) {
+                const a = (t / 190) * Math.PI * 2 + (t % 5) * 0.13;
+                const r = 52 + ((t * 53) % 280);
                 const tx = centerX + Math.cos(a) * r;
                 const tz = centerZ + Math.sin(a) * r;
-                if (isFarFromTrack(tx, tz, 34)) {
-                    treeCoords.push({ x: tx, z: tz, scale: 0.8 + (t % 4) * 0.22, rot: t * 0.9 });
+                if (isFarFromTrack(tx, tz, 48)) {
+                    propCoords.push({ x: tx, z: tz, scale: 0.85 + (t % 4) * 0.25, rot: t * 0.9 });
                 }
             }
 
-            if (treeCoords.length > 0) {
-                const trunkGeo = new THREE.CylinderGeometry(0.45, 0.75, 4.0, 5);
-                trunkGeo.translate(0, 2.0, 0);
-                const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
-                const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
+            if (propCoords.length > 0) {
+                if (theme === 'desert' || theme === 'canyon') {
+                    const trunkGeo = new THREE.CylinderGeometry(0.55, 0.65, 8.5, 6);
+                    trunkGeo.translate(0, 4.25, 0);
+                    const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85, flatShading: true });
+                    const cactusInst = new THREE.InstancedMesh(trunkGeo, cactusMat, propCoords.length);
 
-                const foliageGeo = new THREE.ConeGeometry(3.8, 11.5, 6);
-                foliageGeo.translate(0, 9.2, 0);
-                const foliageMat = new THREE.MeshStandardMaterial({ color: pal.tree, roughness: 0.82, flatShading: true });
-                const foliageInst = new THREE.InstancedMesh(foliageGeo, foliageMat, treeCoords.length);
+                    const armGeo = new THREE.BoxGeometry(2.8, 0.7, 0.7);
+                    armGeo.translate(0, 4.8, 0);
+                    const armInst = new THREE.InstancedMesh(armGeo, cactusMat, propCoords.length);
 
-                treeCoords.forEach((tc, idx) => {
-                    dummy.position.set(tc.x, -4, tc.z);
-                    dummy.rotation.set(0, tc.rot, 0);
-                    dummy.scale.set(tc.scale, tc.scale, tc.scale);
-                    dummy.updateMatrix();
-                    trunkInst.setMatrixAt(idx, dummy.matrix);
-                    foliageInst.setMatrixAt(idx, dummy.matrix);
-                });
-                envGroup.add(trunkInst);
-                envGroup.add(foliageInst);
+                    propCoords.forEach((tc, idx) => {
+                        dummy.position.set(tc.x, -4, tc.z);
+                        dummy.rotation.set(0, tc.rot, 0);
+                        dummy.scale.set(tc.scale, tc.scale, tc.scale);
+                        dummy.updateMatrix();
+                        cactusInst.setMatrixAt(idx, dummy.matrix);
+                        armInst.setMatrixAt(idx, dummy.matrix);
+                    });
+                    envGroup.add(cactusInst);
+                    envGroup.add(armInst);
+                } else if (theme === 'volcanic' || theme === 'neon') {
+                    const spireGeo = new THREE.OctahedronGeometry(2.6, 0);
+                    spireGeo.scale(0.65, 3.2, 0.65);
+                    spireGeo.translate(0, 5.5, 0);
+                    const spireMat = new THREE.MeshStandardMaterial({
+                        color: pal.propAccent,
+                        emissive: pal.propAccent,
+                        emissiveIntensity: 0.35,
+                        roughness: 0.3,
+                        flatShading: true
+                    });
+                    const spireInst = new THREE.InstancedMesh(spireGeo, spireMat, propCoords.length);
+                    propCoords.forEach((tc, idx) => {
+                        dummy.position.set(tc.x, -4, tc.z);
+                        dummy.rotation.set(0.12, tc.rot, -0.08);
+                        dummy.scale.set(tc.scale, tc.scale, tc.scale);
+                        dummy.updateMatrix();
+                        spireInst.setMatrixAt(idx, dummy.matrix);
+                    });
+                    envGroup.add(spireInst);
+                } else {
+                    const trunkGeo = new THREE.CylinderGeometry(0.45, 0.75, 4.2, 5);
+                    trunkGeo.translate(0, 2.1, 0);
+                    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+                    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, propCoords.length);
+
+                    const lowerCrownGeo = new THREE.ConeGeometry(4.2, 7.5, 6);
+                    lowerCrownGeo.translate(0, 7.0, 0);
+                    const upperCrownGeo = new THREE.ConeGeometry(3.0, 6.8, 6);
+                    upperCrownGeo.translate(0, 11.2, 0);
+                    const foliageMat = new THREE.MeshStandardMaterial({ color: pal.tree, roughness: 0.82, flatShading: true });
+
+                    const lowerInst = new THREE.InstancedMesh(lowerCrownGeo, foliageMat, propCoords.length);
+                    const upperInst = new THREE.InstancedMesh(upperCrownGeo, foliageMat, propCoords.length);
+
+                    propCoords.forEach((tc, idx) => {
+                        dummy.position.set(tc.x, -4, tc.z);
+                        dummy.rotation.set(0, tc.rot, 0);
+                        dummy.scale.set(tc.scale, tc.scale, tc.scale);
+                        dummy.updateMatrix();
+                        trunkInst.setMatrixAt(idx, dummy.matrix);
+                        lowerInst.setMatrixAt(idx, dummy.matrix);
+                        upperInst.setMatrixAt(idx, dummy.matrix);
+                    });
+                    envGroup.add(trunkInst);
+                    envGroup.add(lowerInst);
+                    envGroup.add(upperInst);
+                }
+            }
+        }
+
+        // Helper: orient any 3D object flush to a spline frame's tangent, right & normal vectors
+        function alignObjectToFrame(obj, frame, extraLocalPitch = 0) {
+            const rotMat = new THREE.Matrix4().makeBasis(
+                frame.right,
+                frame.up,
+                frame.tangent.clone().negate()
+            );
+            obj.quaternion.setFromRotationMatrix(rotMat);
+            if (extraLocalPitch !== 0) {
+                obj.rotateX(extraLocalPitch);
             }
         }
 
@@ -1597,23 +1613,21 @@ index
             clearGroup(trackGroup);
             clearSkidMarks();
 
-            const scaledWidth = trackObj.roadWidth * 1.35;
+            const scaledWidth = trackObj.roadWidth * 1.90;
             const controlPts = trackObj.points.map(p => new THREE.Vector3(p[0], p[1], p[2]));
-            // Smooth catmullrom spline (0.55 tension) creates sweeping, gradual turns instead of sharp 90° corners
             const curve = new THREE.CatmullRomCurve3(controlPts, false, 'catmullrom', 0.55);
 
-            const segments = 520;
+            const segments = 540;
             const halfW = scaledWidth * 0.5;
-            const kerbW = 1.25;
+            const kerbW = 1.45;
             const railH = 1.35;
-            const railThick = 0.85;
-            const deckDepth = 1.6;
+            const railThick = 0.95;
+            const deckDepth = 1.75;
 
-            // Precompute open-air gap ranges right after each jump ramp
             const jumpList = trackObj.jumps || [];
             const gapRanges = jumpList.map(jCfg => ({
                 start: jCfg.t + 0.008,
-                end: jCfg.t + (jCfg.gap || 0.048)
+                end: jCfg.t + (jCfg.gap || 0.046)
             }));
 
             function isInJumpGap(tVal) {
@@ -1630,12 +1644,12 @@ index
                 const tangent = curve.getTangentAt(t).normalize();
                 const up = new THREE.Vector3(0, 1, 0);
                 const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
-                sampledFrames.push({ t, pos, tangent, right, up, isGap: isInJumpGap(t) });
+                sampledFrames.push({ t, pos, tangent, right, up, bankAngle: 0, turnCurvature: 0, isGap: isInJumpGap(t) });
             }
 
-            // Automatically prevent self-intersections by lifting crossing segments into overpasses
+            // Automatically lift any crossing sections into clean overpasses with generous vertical clearance
             const minHorizontalClearance = scaledWidth * 1.45;
-            const minVerticalClearance = 13.5;
+            const minVerticalClearance = 14.5;
 
             for (let i = 0; i < sampledFrames.length; i++) {
                 for (let j = i + 35; j < sampledFrames.length; j++) {
@@ -1645,7 +1659,7 @@ index
 
                     if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
                         const boostNeeded = (a.y + minVerticalClearance) - b.y;
-                        const rampRadius = 28;
+                        const rampRadius = 30;
                         for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
                             const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
                             sampledFrames[k].pos.y += boostNeeded * weight;
@@ -1654,15 +1668,48 @@ index
                 }
             }
 
-            // Recompute tangents after adjusting Y heights so car pitch & arches match the bridge slope
+            // Recompute tangents, turn curvature, and smooth corner banking roll angles
+            const bankStrength = trackObj.bankStrength !== undefined ? trackObj.bankStrength : 0.24;
+            const rawBanks = new Array(sampledFrames.length).fill(0);
+
             for (let i = 0; i < sampledFrames.length; i++) {
                 const prev = sampledFrames[Math.max(0, i - 1)].pos;
                 const next = sampledFrames[Math.min(sampledFrames.length - 1, i + 1)].pos;
                 sampledFrames[i].tangent.subVectors(next, prev).normalize();
-                sampledFrames[i].right.crossVectors(sampledFrames[i].tangent, sampledFrames[i].up).normalize();
+
+                // Measure horizontal turn rate between prev and next tangents for smooth banking & chevron signs
+                const prevF = sampledFrames[Math.max(0, i - 6)];
+                const nextF = sampledFrames[Math.min(sampledFrames.length - 1, i + 6)];
+                const t1 = new THREE.Vector3(prevF.tangent.x, 0, prevF.tangent.z).normalize();
+                const t2 = new THREE.Vector3(nextF.tangent.x, 0, nextF.tangent.z).normalize();
+                const crossY = t1.x * t2.z - t1.z * t2.x; // >0 = turning right, <0 = turning left
+                sampledFrames[i].turnCurvature = crossY;
+
+                // Keep start/finish and jump takeoffs flat, bank smoothly through corners
+                const edgeFade = Math.min(1, i / 28) * Math.min(1, (sampledFrames.length - 1 - i) / 28);
+                rawBanks[i] = THREE.MathUtils.clamp(crossY * bankStrength * 4.5, -0.28, 0.28) * edgeFade;
             }
 
-            // 1. Main Asphalt Surface + Rumble Kerb Strips
+            // Smooth bank angles with a Gaussian-like moving average so transitions are butter-smooth
+            for (let i = 0; i < sampledFrames.length; i++) {
+                let sum = 0, wSum = 0;
+                for (let k = -12; k <= 12; k++) {
+                    const idx = THREE.MathUtils.clamp(i + k, 0, sampledFrames.length - 1);
+                    const w = 13 - Math.abs(k);
+                    sum += rawBanks[idx] * w;
+                    wSum += w;
+                }
+                const bank = sum / wSum;
+                sampledFrames[i].bankAngle = bank;
+
+                // Rotate right and up vectors around the forward tangent by bankAngle
+                const flatRight = new THREE.Vector3().crossVectors(sampledFrames[i].tangent, new THREE.Vector3(0, 1, 0)).normalize();
+                const flatUp = new THREE.Vector3().crossVectors(flatRight, sampledFrames[i].tangent).normalize();
+                sampledFrames[i].right.copy(flatRight).multiplyScalar(Math.cos(bank)).addScaledVector(flatUp, Math.sin(bank)).normalize();
+                sampledFrames[i].up.copy(flatUp).multiplyScalar(Math.cos(bank)).addScaledVector(flatRight, -Math.sin(bank)).normalize();
+            }
+
+            // 1. Main Asphalt Surface + Sawtooth Rumble Kerbs
             const roadPositions = [];
             const roadUVs = [];
             const roadIndices = [];
@@ -1671,7 +1718,7 @@ index
             const kerbUVs = [];
             const kerbIndices = [];
 
-            // 2. 3D Guardrail Walls, Top Caps & Underside Deck
+            // 2. Sculpted Concrete Jersey Barriers & Box-Girder Spine
             const wallPositions = [];
             const wallUVs = [];
             const wallIndices = [];
@@ -1679,50 +1726,63 @@ index
             const capPositions = [];
             const capIndices = [];
 
+            // 3. Tubular Steel Catch-Fence Rails
+            const tubePositions = [];
+            const tubeIndices = [];
+
             for (let i = 0; i <= segments; i++) {
                 const f = sampledFrames[i];
-                const vCoord = f.t * 68;
-                const kerbV = f.t * 145;
+                const vCoord = f.t * 72;
+                const kerbV = f.t * 150;
 
-                // Inner asphalt bounds (inside the kerbs)
                 const innerHalf = halfW - kerbW;
                 const lInner = f.pos.clone().addScaledVector(f.right, -innerHalf);
                 const rInner = f.pos.clone().addScaledVector(f.right, innerHalf);
 
-                // Outer road edge (base of guardrails)
                 const lEdge = f.pos.clone().addScaledVector(f.right, -halfW);
                 const rEdge = f.pos.clone().addScaledVector(f.right, halfW);
 
-                // Asphalt vertices
                 roadPositions.push(lInner.x, lInner.y, lInner.z);
                 roadPositions.push(rInner.x, rInner.y, rInner.z);
                 roadUVs.push(0, vCoord, 1, vCoord);
 
-                // Left & Right Rumble Kerb vertices (slightly raised +0.025)
+                const lKerbTop = lEdge.clone().addScaledVector(f.up, 0.055);
+                const lKerbIn = lInner.clone().addScaledVector(f.up, 0.015);
+                const rKerbIn = rInner.clone().addScaledVector(f.up, 0.015);
+                const rKerbTop = rEdge.clone().addScaledVector(f.up, 0.055);
+
                 kerbPositions.push(
-                    lEdge.x, lEdge.y + 0.025, lEdge.z,
-                    lInner.x, lInner.y + 0.015, lInner.z,
-                    rInner.x, rInner.y + 0.015, rInner.z,
-                    rEdge.x, rEdge.y + 0.025, rEdge.z
+                    lKerbTop.x, lKerbTop.y, lKerbTop.z,
+                    lKerbIn.x, lKerbIn.y, lKerbIn.z,
+                    rKerbIn.x, rKerbIn.y, rKerbIn.z,
+                    rKerbTop.x, rKerbTop.y, rKerbTop.z
                 );
                 kerbUVs.push(
                     0, kerbV, 1, kerbV,
                     0, kerbV, 1, kerbV
                 );
 
-                // Guardrail Inner & Outer Faces
+                const lToe = lEdge.clone().addScaledVector(f.right, 0.16);
+                const rToe = rEdge.clone().addScaledVector(f.right, -0.16);
                 const lOut = lEdge.clone().addScaledVector(f.right, -railThick);
                 const rOut = rEdge.clone().addScaledVector(f.right, railThick);
 
+                const lWallTop = lEdge.clone().addScaledVector(f.up, railH);
+                const rWallTop = rEdge.clone().addScaledVector(f.up, railH);
+                const lOutBot = lOut.clone().addScaledVector(f.up, -deckDepth);
+                const lOutTop = lOut.clone().addScaledVector(f.up, railH);
+                const rOutBot = rOut.clone().addScaledVector(f.up, -deckDepth);
+                const rOutTop = rOut.clone().addScaledVector(f.up, railH);
+
                 wallPositions.push(
-                    lEdge.x, lEdge.y, lEdge.z,
-                    lEdge.x, lEdge.y + railH, lEdge.z,
-                    rEdge.x, rEdge.y, rEdge.z,
-                    rEdge.x, rEdge.y + railH, rEdge.z,
-                    lOut.x, lOut.y - deckDepth, lOut.z,
-                    lOut.x, lOut.y + railH, lOut.z,
-                    rOut.x, rOut.y - deckDepth, rOut.z,
-                    rOut.x, rOut.y + railH, rOut.z
+                    lToe.x, lToe.y, lToe.z,
+                    lWallTop.x, lWallTop.y, lWallTop.z,
+                    rToe.x, rToe.y, rToe.z,
+                    rWallTop.x, rWallTop.y, rWallTop.z,
+                    lOutBot.x, lOutBot.y, lOutBot.z,
+                    lOutTop.x, lOutTop.y, lOutTop.z,
+                    rOutBot.x, rOutBot.y, rOutBot.z,
+                    rOutTop.x, rOutTop.y, rOutTop.z
                 );
                 wallUVs.push(
                     0, vCoord, 1, vCoord,
@@ -1731,17 +1791,37 @@ index
                     0, vCoord, 1, vCoord
                 );
 
-                // Guardrail Top Cap & Track Underside Belly Pan
+                const bellyDepth = deckDepth + 0.65;
+                const lBelly = f.pos.clone().addScaledVector(f.right, -(halfW * 0.62)).addScaledVector(f.up, -bellyDepth);
+                const rBelly = f.pos.clone().addScaledVector(f.right, halfW * 0.62).addScaledVector(f.up, -bellyDepth);
+
                 capPositions.push(
-                    lEdge.x, lEdge.y + railH, lEdge.z,
-                    lOut.x, lOut.y + railH, lOut.z,
-                    rEdge.x, rEdge.y + railH, rEdge.z,
-                    rOut.x, rOut.y + railH, rOut.z,
-                    lOut.x, lOut.y - deckDepth, lOut.z,
-                    rOut.x, rOut.y - deckDepth, rOut.z
+                    lWallTop.x, lWallTop.y, lWallTop.z,
+                    lOutTop.x, lOutTop.y, lOutTop.z,
+                    rWallTop.x, rWallTop.y, rWallTop.z,
+                    rOutTop.x, rOutTop.y, rOutTop.z,
+                    lOutBot.x, lOutBot.y, lOutBot.z,
+                    lBelly.x, lBelly.y, lBelly.z,
+                    rBelly.x, rBelly.y, rBelly.z,
+                    rOutBot.x, rOutBot.y, rOutBot.z
                 );
 
-                // Skip connecting geometry inside open-air jump gaps so there is no track beneath jumps
+                const fenceH1 = railH + 0.42;
+                const fenceH2 = railH + 0.62;
+                const lFenceBase = f.pos.clone().addScaledVector(f.right, -(halfW + railThick * 0.45));
+                const rFenceBase = f.pos.clone().addScaledVector(f.right, halfW + railThick * 0.45);
+                const lF1 = lFenceBase.clone().addScaledVector(f.up, fenceH1);
+                const lF2 = lFenceBase.clone().addScaledVector(f.up, fenceH2);
+                const rF1 = rFenceBase.clone().addScaledVector(f.up, fenceH1);
+                const rF2 = rFenceBase.clone().addScaledVector(f.up, fenceH2);
+
+                tubePositions.push(
+                    lF1.x, lF1.y, lF1.z,
+                    lF2.x, lF2.y, lF2.z,
+                    rF1.x, rF1.y, rF1.z,
+                    rF2.x, rF2.y, rF2.z
+                );
+
                 if (i < segments && !sampledFrames[i].isGap && !sampledFrames[i + 1].isGap) {
                     const idx = i * 2;
                     roadIndices.push(idx, idx + 1, idx + 2, idx + 1, idx + 3, idx + 2);
@@ -1753,24 +1833,29 @@ index
                     );
 
                     const wIdx = i * 8;
-                    // Inner walls
                     wallIndices.push(
                         wIdx, wIdx + 8, wIdx + 1, wIdx + 1, wIdx + 8, wIdx + 9,
                         wIdx + 2, wIdx + 3, wIdx + 10, wIdx + 3, wIdx + 11, wIdx + 10
                     );
-                    // Outer walls
                     wallIndices.push(
                         wIdx + 4, wIdx + 5, wIdx + 12, wIdx + 5, wIdx + 13, wIdx + 12,
                         wIdx + 6, wIdx + 14, wIdx + 7, wIdx + 7, wIdx + 14, wIdx + 15
                     );
 
-                    const cIdx = i * 6;
-                    // Left top rail cap
-                    capIndices.push(cIdx, cIdx + 1, cIdx + 6, cIdx + 1, cIdx + 7, cIdx + 6);
-                    // Right top rail cap
-                    capIndices.push(cIdx + 2, cIdx + 8, cIdx + 3, cIdx + 3, cIdx + 8, cIdx + 9);
-                    // Track underside belly
-                    capIndices.push(cIdx + 4, cIdx + 10, cIdx + 5, cIdx + 5, cIdx + 10, cIdx + 11);
+                    const cIdx = i * 8;
+                    capIndices.push(cIdx, cIdx + 1, cIdx + 8, cIdx + 1, cIdx + 9, cIdx + 8);
+                    capIndices.push(cIdx + 2, cIdx + 10, cIdx + 3, cIdx + 3, cIdx + 10, cIdx + 11);
+                    capIndices.push(
+                        cIdx + 4, cIdx + 12, cIdx + 5, cIdx + 5, cIdx + 12, cIdx + 13,
+                        cIdx + 5, cIdx + 13, cIdx + 6, cIdx + 6, cIdx + 13, cIdx + 14,
+                        cIdx + 6, cIdx + 14, cIdx + 7, cIdx + 7, cIdx + 14, cIdx + 15
+                    );
+
+                    const tIdx = i * 4;
+                    tubeIndices.push(
+                        tIdx, tIdx + 4, tIdx + 1, tIdx + 1, tIdx + 4, tIdx + 5,
+                        tIdx + 2, tIdx + 3, tIdx + 6, tIdx + 3, tIdx + 7, tIdx + 6
+                    );
                 }
             }
 
@@ -1796,7 +1881,10 @@ index
             const kerbMesh = new THREE.Mesh(kerbGeo, new THREE.MeshStandardMaterial({
                 map: textures.kerb,
                 roughness: 0.6,
-                side: THREE.DoubleSide
+                side: THREE.DoubleSide,
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+                polygonOffsetUnits: -1
             }));
             kerbMesh.receiveShadow = true;
             trackGroup.add(kerbMesh);
@@ -1823,35 +1911,153 @@ index
             const capMesh = new THREE.Mesh(capGeo, new THREE.MeshStandardMaterial({
                 color: 0x0f172a,
                 roughness: 0.5,
-                metalness: 0.4,
+                metalness: 0.45,
                 side: THREE.DoubleSide
             }));
             trackGroup.add(capMesh);
 
+            // 4B. Sightline Wayfinding Corner Chevrons (aligned cleanly to 3D frame outside turns)
+            const leftChevronBoards = [];
+            const rightChevronBoards = [];
+            for (let i = 18; i < sampledFrames.length - 18; i += 9) {
+                const f = sampledFrames[i];
+                if (f.isGap) continue;
+                const curv = f.turnCurvature;
+                if (Math.abs(curv) > 0.14) {
+                    const outsideSide = curv > 0 ? -1 : 1;
+                    const signPos = f.pos.clone()
+                        .addScaledVector(f.right, outsideSide * (halfW + 0.55))
+                        .addScaledVector(f.up, 2.35);
+                    const entry = { pos: signPos, frame: f };
+                    if (curv > 0) rightChevronBoards.push(entry);
+                    else leftChevronBoards.push(entry);
+                }
+            }
+
+            const buildChevronInstances = (list, tex) => {
+                if (!list.length) return;
+                const dummy = new THREE.Object3D();
+                const boardGeo = new THREE.BoxGeometry(1.5, 1.5, 0.16);
+                const boardMat = new THREE.MeshBasicMaterial({ map: tex });
+                const boardInst = new THREE.InstancedMesh(boardGeo, boardMat, list.length);
+
+                const stemGeo = new THREE.BoxGeometry(0.22, 1.8, 0.22);
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+                const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, list.length);
+
+                list.forEach((item, idx) => {
+                    dummy.position.copy(item.pos);
+                    alignObjectToFrame(dummy, item.frame, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    boardInst.setMatrixAt(idx, dummy.matrix);
+
+                    dummy.position.copy(item.pos).addScaledVector(item.frame.up, -1.2);
+                    dummy.updateMatrix();
+                    stemInst.setMatrixAt(idx, dummy.matrix);
+                });
+                trackGroup.add(boardInst);
+                trackGroup.add(stemInst);
+            };
+            buildChevronInstances(leftChevronBoards, textures.chevronLeft);
+            buildChevronInstances(rightChevronBoards, textures.chevronRight);
+
+            // 5. High-Clearance Overhead Truss Gantry Arches (perpendicular to 3D track frame, plinths outside outer barrier)
             function addArch(frame, isFinish) {
                 const archGroup = new THREE.Group();
                 archGroup.position.copy(frame.pos);
-                archGroup.rotation.y = Math.atan2(-frame.tangent.x, -frame.tangent.z);
+                alignObjectToFrame(archGroup, frame, 0);
 
-                const pillarMat = new THREE.MeshStandardMaterial({ color: isFinish ? 0xf97316 : 0x38bdf8, roughness: 0.4 });
-                const pL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 7.5, 1.1), pillarMat);
-                pL.position.set(-halfW - 0.6, 3.75, 0);
-                archGroup.add(pL);
+                const accentHex = isFinish ? 0xf97316 : 0x38bdf8;
+                const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+                const pillarMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.35, metalness: 0.3 });
 
-                const pR = pL.clone();
-                pR.position.x = halfW + 0.6;
-                archGroup.add(pR);
+                // Seat plinths outside the outer guardrail wall (halfW + railThick + 0.85) with height = 9.5 clearance
+                const pillarCenterX = halfW + railThick + 0.85;
+                [-1, 1].forEach(side => {
+                    const px = side * pillarCenterX;
+                    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 1.8), trussMat);
+                    plinth.position.set(px, 0.3, 0);
+                    archGroup.add(plinth);
+
+                    [-0.45, 0.45].forEach(pz => {
+                        const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 10.6, 0.32), pillarMat);
+                        col.position.set(px, 5.4, pz);
+                        archGroup.add(col);
+                    });
+
+                    for (let h = 2.2; h <= 9.6; h += 1.65) {
+                        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 1.25), trussMat);
+                        brace.position.set(px, h, 0);
+                        brace.rotation.x = (h % 3.3 === 0) ? 0.65 : -0.65;
+                        archGroup.add(brace);
+                    }
+                });
+
+                const spanW = (pillarCenterX * 2) + 1.4;
+                const lowerChord = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.28, 1.2), trussMat);
+                lowerChord.position.set(0, 9.5, 0);
+                archGroup.add(lowerChord);
+
+                const upperChord = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.28, 1.2), trussMat);
+                upperChord.position.set(0, 11.1, 0);
+                archGroup.add(upperChord);
+
+                [-halfW * 0.45, 0, halfW * 0.45].forEach(lx => {
+                    const pod = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.35), trussMat);
+                    pod.position.set(lx, 9.2, 0.55);
+                    archGroup.add(pod);
+
+                    const bulb = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.85, 0.18, 0.1),
+                        new THREE.MeshBasicMaterial({ color: isFinish ? 0x22c55e : 0xfacc15 })
+                    );
+                    bulb.position.set(lx, 9.2, 0.72);
+                    archGroup.add(bulb);
+                });
 
                 const bannerMat = isFinish
                     ? new THREE.MeshBasicMaterial({ map: textures.checker })
                     : new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-                const banner = new THREE.Mesh(new THREE.BoxGeometry(scaledWidth + 2.4, 1.35, 0.9), bannerMat);
-                banner.position.set(0, 7.2, 0);
+                const banner = new THREE.Mesh(new THREE.BoxGeometry(spanW - 1.2, 1.28, 0.95), bannerMat);
+                banner.position.set(0, 10.3, 0);
                 archGroup.add(banner);
 
                 trackGroup.add(archGroup);
                 return banner;
             }
+
+            // Starting grid painted boxes lifted cleanly above asphalt (y = +0.06) with polygonOffset
+            const startGridFrame = sampledFrames[2];
+            const gridGroup = new THREE.Group();
+            gridGroup.position.copy(startGridFrame.pos);
+            alignObjectToFrame(gridGroup, startGridFrame, 0);
+            const gridLineMat = new THREE.MeshBasicMaterial({
+                color: 0xf8fafc,
+                transparent: true,
+                opacity: 0.78,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2
+            });
+            for (let g = 0; g < 4; g++) {
+                const gx = (g % 2 === 0 ? -1 : 1) * (scaledWidth * 0.22);
+                const gz = -g * 3.8 + 4.0;
+                const boxFront = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.28), gridLineMat);
+                boxFront.rotation.x = -Math.PI / 2;
+                boxFront.position.set(gx, 0.06, gz - 1.4);
+                gridGroup.add(boxFront);
+
+                const boxL = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.8), gridLineMat);
+                boxL.rotation.x = -Math.PI / 2;
+                boxL.position.set(gx - 1.3, 0.06, gz - 0.5);
+                gridGroup.add(boxL);
+
+                const boxR = boxL.clone();
+                boxR.position.x = gx + 1.3;
+                gridGroup.add(boxR);
+            }
+            trackGroup.add(gridGroup);
 
             addArch(sampledFrames[2], true);
 
@@ -1864,99 +2070,227 @@ index
                 const fIdx = Math.floor(tVal * segments);
                 const f = sampledFrames[fIdx];
                 const bannerMesh = addArch(f, false);
-                cpObjects.push({ frame: f, mesh: bannerMesh, passed: false });
+                cpObjects.push({ frame: f, frameIdx: fIdx, mesh: bannerMesh, passed: false });
             });
 
-            // PolyTrack Launch Ramps & Landing Thresholds (with open-air gap between them)
+            // 6. Sculpted Launch Ramps (flush y=0 base aligned to 3D frame) & Downhill Landing Aprons
             const jumpObjects = [];
             jumpList.forEach(jCfg => {
                 const fIdx = Math.floor(jCfg.t * segments);
                 const f = sampledFrames[fIdx];
                 const rampGroup = new THREE.Group();
                 rampGroup.position.copy(f.pos);
-                rampGroup.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+                alignObjectToFrame(rampGroup, f, 0);
+
+                // Build a clean wedge prism whose flat bottom sits strictly at y = 0 (never sinks below deck)
+                const rampW = scaledWidth * 0.94;
+                const rampLen = 8.4;
+                const rampRise = 1.95;
+                const hw = rampW * 0.5;
+                const hl = rampLen * 0.5;
+
+                const wedgeGeo = new THREE.BufferGeometry();
+                const wVerts = new Float32Array([
+                    // Bottom face (y = 0)
+                    -hw, 0,  hl,   hw, 0,  hl,   hw, 0, -hl,  -hw, 0, -hl,
+                    // Top sloped face (entry y = 0.04 at +hl, launch lip y = rampRise at -hl)
+                    -hw, 0.04, hl, hw, 0.04, hl, hw, rampRise, -hl, -hw, rampRise, -hl
+                ]);
+                const wIndices = [
+                    0, 2, 1, 0, 3, 2,       // Bottom
+                    4, 5, 6, 4, 6, 7,       // Top slope
+                    3, 7, 6, 3, 6, 2,       // Front vertical face
+                    0, 4, 7, 0, 7, 3,       // Left side
+                    1, 2, 6, 1, 6, 5        // Right side
+                ];
+                wedgeGeo.setAttribute('position', new THREE.BufferAttribute(wVerts, 3));
+                wedgeGeo.setIndex(wIndices);
+                wedgeGeo.computeVertexNormals();
 
                 const rampMesh = new THREE.Mesh(
-                    new THREE.BoxGeometry(scaledWidth * 0.94, 1.45, 7.5),
-                    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.2 })
+                    wedgeGeo,
+                    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.25 })
                 );
-                rampMesh.position.set(0, 0.5, 0);
-                rampMesh.rotation.x = 0.24;
                 rampGroup.add(rampMesh);
 
+                const rampAngle = Math.atan2(rampRise - 0.04, rampLen);
+                [-1, 1].forEach(side => {
+                    const fin = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.32, 0.45, rampLen),
+                        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 })
+                    );
+                    fin.position.set(side * (hw - 0.16), (rampRise * 0.5) + 0.18, 0);
+                    fin.rotation.x = rampAngle;
+                    rampGroup.add(fin);
+
+                    const beacon = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.36, 0.36, 0.36),
+                        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+                    );
+                    beacon.position.set(side * (hw - 0.16), rampRise + 0.55, -hl + 0.2);
+                    rampGroup.add(beacon);
+                });
+
+                const slopeHypot = Math.hypot(rampLen, rampRise - 0.04);
                 const chevronStrip = new THREE.Mesh(
-                    new THREE.PlaneGeometry(scaledWidth * 0.78, 6.8),
-                    new THREE.MeshBasicMaterial({ map: textures.boost })
+                    new THREE.PlaneGeometry(scaledWidth * 0.78, slopeHypot * 0.94),
+                    new THREE.MeshBasicMaterial({
+                        map: textures.boost,
+                        polygonOffset: true,
+                        polygonOffsetFactor: -2,
+                        polygonOffsetUnits: -2
+                    })
                 );
-                chevronStrip.position.set(0, 1.24, 0);
-                chevronStrip.rotation.x = -Math.PI / 2 + 0.24;
+                chevronStrip.position.set(0, (rampRise + 0.04) * 0.5 + 0.03, 0);
+                chevronStrip.rotation.x = -Math.PI / 2 + rampAngle;
                 rampGroup.add(chevronStrip);
 
                 trackGroup.add(rampGroup);
 
-                // Add crisp landing threshold marker on the far side of the open-air gap
-                const landT = Math.min(0.98, jCfg.t + (jCfg.gap || 0.048) + 0.005);
+                // Landing threshold apron aligned cleanly to the downward-sloped landing frame (y = +0.07)
+                const landT = Math.min(0.98, jCfg.t + (jCfg.gap || 0.046) + 0.006);
                 const landFrame = sampledFrames[Math.floor(landT * segments)];
-                const landStrip = new THREE.Mesh(
-                    new THREE.PlaneGeometry(scaledWidth * 0.92, 3.2),
-                    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
-                );
-                landStrip.position.copy(landFrame.pos).add(new THREE.Vector3(0, 0.05, 0));
-                landStrip.rotation.order = 'YXZ';
-                landStrip.rotation.y = Math.atan2(-landFrame.tangent.x, -landFrame.tangent.z);
-                landStrip.rotation.x = -Math.PI / 2;
-                trackGroup.add(landStrip);
+                const landGroup = new THREE.Group();
+                landGroup.position.copy(landFrame.pos);
+                alignObjectToFrame(landGroup, landFrame, 0);
 
-                jumpObjects.push({ frame: f, launchVy: jCfg.launchVy || 19, cooldown: 0 });
+                const landStrip = new THREE.Mesh(
+                    new THREE.PlaneGeometry(scaledWidth * 0.92, 4.4),
+                    new THREE.MeshBasicMaterial({
+                        color: 0x22c55e,
+                        transparent: true,
+                        opacity: 0.80,
+                        polygonOffset: true,
+                        polygonOffsetFactor: -2,
+                        polygonOffsetUnits: -2
+                    })
+                );
+                landStrip.position.set(0, 0.07, 0);
+                landStrip.rotation.x = -Math.PI / 2;
+                landGroup.add(landStrip);
+
+                [-1, 1].forEach(side => {
+                    const marker = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.45, 2.0, 0.45),
+                        new THREE.MeshBasicMaterial({ color: 0x22c55e })
+                    );
+                    marker.position.set(side * (halfW - 0.5), 1.0, 1.8);
+                    landGroup.add(marker);
+                });
+
+                trackGroup.add(landGroup);
+
+                jumpObjects.push({ frame: f, launchVy: jCfg.launchVy || 19.5, cooldown: 0 });
             });
 
+            // 7. Framed Turbo Boost Pads (aligned to full 3D slope & bank at y = +0.10)
             const boostObjects = [];
             (trackObj.boosts || []).forEach(tVal => {
                 const fIdx = Math.floor(tVal * segments);
                 const f = sampledFrames[fIdx];
-                const pad = new THREE.Mesh(
-                    new THREE.PlaneGeometry(scaledWidth * 0.5, 7.5),
-                    new THREE.MeshBasicMaterial({ map: textures.boost })
+                const padGroup = new THREE.Group();
+                padGroup.position.copy(f.pos);
+                alignObjectToFrame(padGroup, f, 0);
+
+                const padW = scaledWidth * 0.52;
+                const frameBase = new THREE.Mesh(
+                    new THREE.BoxGeometry(padW + 0.7, 0.08, 8.2),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 })
                 );
-                pad.position.copy(f.pos).add(new THREE.Vector3(0, 0.06, 0));
-                pad.rotation.order = 'YXZ';
-                pad.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
+                frameBase.position.set(0, 0.05, 0);
+                padGroup.add(frameBase);
+
+                const pad = new THREE.Mesh(
+                    new THREE.PlaneGeometry(padW, 7.6),
+                    new THREE.MeshBasicMaterial({
+                        map: textures.boost,
+                        polygonOffset: true,
+                        polygonOffsetFactor: -2,
+                        polygonOffsetUnits: -2
+                    })
+                );
+                pad.position.set(0, 0.10, 0);
                 pad.rotation.x = -Math.PI / 2;
-                trackGroup.add(pad);
+                padGroup.add(pad);
+
+                [-1, 1].forEach(side => {
+                    const rail = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.22, 0.22, 8.2),
+                        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+                    );
+                    rail.position.set(side * (padW * 0.5 + 0.22), 0.14, 0);
+                    padGroup.add(rail);
+                });
+
+                trackGroup.add(padGroup);
                 boostObjects.push({ frame: f });
             });
 
-            // Glowing Overhead Turbo Boost Rings
+            // 8. High-Clearance Cyber Speed Portals (aligned perpendicular to 3D track slope)
             const ringObjects = [];
             (trackObj.rings || []).forEach(tVal => {
                 const fIdx = Math.floor(tVal * segments);
                 const f = sampledFrames[fIdx];
-                const torus = new THREE.Mesh(
-                    new THREE.TorusGeometry(scaledWidth * 0.42, 0.45, 10, 28),
+                const portalGroup = new THREE.Group();
+                portalGroup.position.copy(f.pos);
+                alignObjectToFrame(portalGroup, f, 0);
+
+                const ringR = scaledWidth * 0.46;
+                const ringY = scaledWidth * 0.38;
+
+                const outerCasing = new THREE.Mesh(
+                    new THREE.TorusGeometry(ringR + 0.45, 0.32, 8, 28),
+                    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.75 })
+                );
+                outerCasing.position.set(0, ringY, 0);
+                portalGroup.add(outerCasing);
+
+                const innerGlow = new THREE.Mesh(
+                    new THREE.TorusGeometry(ringR, 0.36, 10, 28),
                     new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
                 );
-                torus.position.copy(f.pos).add(new THREE.Vector3(0, scaledWidth * 0.34, 0));
-                torus.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
-                trackGroup.add(torus);
+                innerGlow.position.set(0, ringY, 0);
+                portalGroup.add(innerGlow);
+
+                [-1, 1].forEach(side => {
+                    const anchor = new THREE.Mesh(
+                        new THREE.BoxGeometry(1.4, 0.5, 0.6),
+                        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 })
+                    );
+                    anchor.position.set(side * (ringR + 0.6), ringY, 0);
+                    portalGroup.add(anchor);
+                });
+
+                trackGroup.add(portalGroup);
                 ringObjects.push({ frame: f });
             });
 
-            // Visual Translucent Ice Patches for Winter Ice Zones
+            // 9. Visual Translucent Ice Patches lifted cleanly above road plane (y = +0.05) with polygonOffset
             const iceZones = trackObj.iceZones || [];
+            const iceMat = new THREE.MeshBasicMaterial({
+                color: 0xbae6fd,
+                transparent: true,
+                opacity: 0.52,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2
+            });
             iceZones.forEach(iz => {
                 const startIdx = Math.floor(iz.start * segments);
                 const endIdx = Math.floor(iz.end * segments);
                 for (let k = startIdx; k < endIdx; k += 2) {
                     const f = sampledFrames[k];
+                    const iceHolder = new THREE.Group();
+                    iceHolder.position.copy(f.pos).addScaledVector(f.up, 0.05);
+                    alignObjectToFrame(iceHolder, f, 0);
+
                     const icePatch = new THREE.Mesh(
-                        new THREE.PlaneGeometry(scaledWidth * 0.9, 5.2),
-                        new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45 })
+                        new THREE.PlaneGeometry(scaledWidth * 0.88, 5.4),
+                        iceMat
                     );
-                    icePatch.position.copy(f.pos).add(new THREE.Vector3(0, 0.03, 0));
-                    icePatch.rotation.order = 'YXZ';
-                    icePatch.rotation.y = Math.atan2(-f.tangent.x, -f.tangent.z);
                     icePatch.rotation.x = -Math.PI / 2;
-                    trackGroup.add(icePatch);
+                    iceHolder.add(icePatch);
+                    trackGroup.add(iceHolder);
                 }
             });
 
@@ -1971,7 +2305,7 @@ index
                 finishFrame
             };
 
-            rebuildEnvironmentBackdrop(sampledFrames, trackObj.theme);
+            rebuildEnvironmentBackdrop(sampledFrames, trackObj.theme, scaledWidth);
         }
 
         /**
@@ -2007,7 +2341,6 @@ index
             const toMapX = x => x * scale + offsetX;
             const toMapY = z => z * scale + offsetZ;
 
-            // Draw Track Ribbon
             minimapCtx.beginPath();
             activeTrackData.frames.forEach((f, idx) => {
                 const mx = toMapX(f.pos.x);
@@ -2020,7 +2353,6 @@ index
             minimapCtx.lineCap = 'round';
             minimapCtx.stroke();
 
-            // Draw Checkpoints
             activeTrackData.checkpoints.forEach(cp => {
                 minimapCtx.fillStyle = cp.passed ? '#22c55e' : '#facc15';
                 minimapCtx.beginPath();
@@ -2028,7 +2360,6 @@ index
                 minimapCtx.fill();
             });
 
-            // Draw Ghost Dot
             if (ghostCar.group.visible) {
                 minimapCtx.fillStyle = '#38bdf8';
                 minimapCtx.beginPath();
@@ -2036,7 +2367,6 @@ index
                 minimapCtx.fill();
             }
 
-            // Draw Player Arrow
             const px = toMapX(carState.pos.x);
             const py = toMapY(carState.pos.z);
             minimapCtx.save();
@@ -2084,6 +2414,15 @@ index
             return null;
         }
 
+        function showHudToast(msg) {
+            const el = document.getElementById('hud-toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(el._timer);
+            el._timer = setTimeout(() => el.classList.add('hidden'), 1600);
+        }
+
         function setActiveScreen(screenName) {
             GAME.screen = screenName;
             document.getElementById('hud').style.display = screenName === 'DRIVE' ? 'flex' : 'none';
@@ -2107,8 +2446,8 @@ index
             });
             const spanX = Math.max(maxX - minX, 30);
             const spanZ = Math.max(maxZ - minZ, 30);
-            const size = 56;
-            const pad = 8;
+            const size = 64;
+            const pad = 9;
             const scale = Math.min((size - pad * 2) / spanX, (size - pad * 2) / spanZ);
             const offX = (size - spanX * scale) * 0.5 - minX * scale;
             const offZ = (size - spanZ * scale) * 0.5 - minZ * scale;
@@ -2126,12 +2465,24 @@ index
             `;
         }
 
+        function updateFilterTabCounts() {
+            const counts = { ALL: ALL_TRACKS.length, Summer: 0, Winter: 0, Desert: 0, Custom: 0 };
+            ALL_TRACKS.forEach(t => {
+                if (counts[t.tier] !== undefined) counts[t.tier]++;
+            });
+            document.getElementById('tab-all').textContent = `All (${counts.ALL})`;
+            document.getElementById('tab-summer').textContent = `☀️ Summer (${counts.Summer})`;
+            document.getElementById('tab-winter').textContent = `❄️ Winter (${counts.Winter})`;
+            document.getElementById('tab-desert').textContent = `🏜️ Desert (${counts.Desert})`;
+            document.getElementById('tab-custom').textContent = `🛠️ Custom (${counts.Custom})`;
+        }
+
         function renderTrackMenu() {
             const listEl = document.getElementById('menu-track-list');
             if (!listEl) return;
             listEl.innerHTML = '';
+            updateFilterTabCounts();
 
-            // Count total earned medals across all tracks
             let totalMedals = 0;
             ALL_TRACKS.forEach(t => {
                 const rec = MEMORY_RECORDS[t.id];
@@ -2148,7 +2499,7 @@ index
                 if (GAME.activeTierFilter !== 'ALL' && track.tier !== GAME.activeTierFilter) return;
 
                 const btn = document.createElement('button');
-                btn.className = 'poly-btn bg-slate-800/85 hover:bg-slate-700/95 text-white font-bold p-3.5 rounded-2xl border border-white/10 text-left flex justify-between items-center w-full gap-3';
+                btn.className = 'poly-btn bg-slate-800/85 hover:bg-slate-700/95 text-white font-bold p-4 rounded-2xl border border-white/10 text-left flex justify-between items-center w-full gap-3';
 
                 let tierColor = 'text-emerald-400';
                 if (track.tier === 'Summer') tierColor = 'text-emerald-400';
@@ -2162,16 +2513,17 @@ index
                 const previewSvg = drawTrackPreviewSvg(track);
 
                 btn.innerHTML = `
-                    <div class="flex items-center gap-3 min-w-0">
+                    <div class="flex items-center gap-3.5 min-w-0">
                         ${previewSvg}
                         <div class="flex flex-col min-w-0">
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
                                 <span class="text-sm sm:text-base font-extrabold truncate">${track.name}</span>
                                 ${medal ? `<span class="text-[10px] font-black px-2 py-0.5 rounded border ${medal.bg} ${medal.color}">${medal.label}</span>` : ''}
                             </div>
+                            <div class="text-[11px] text-slate-400 truncate mt-0.5">${track.subtitle || 'Custom Spline Circuit'}</div>
                             <div class="flex items-center gap-3 mt-1 text-[11px] text-slate-400 font-mono">
                                 <span>PB: <strong class="text-slate-200">${pbText}</strong></span>
-                                <span>Author: ${formatTimeMs(track.medals.author).slice(0, 7)}</span>
+                                <span>Author: <strong class="text-emerald-400">${formatTimeMs(track.medals.author).slice(0, 8)}</strong></span>
                             </div>
                         </div>
                     </div>
@@ -2219,7 +2571,6 @@ index
             const h = editorCanvas.height;
             editorCtx.clearRect(0, 0, w, h);
 
-            // Grid lines
             editorCtx.strokeStyle = 'rgba(255,255,255,0.06)';
             editorCtx.lineWidth = 1;
             for (let gx = 0; gx < w; gx += 30) {
@@ -2292,7 +2643,7 @@ index
             const origin = editorNodes[0];
             const pts3D = editorNodes.map((n, idx) => [
                 (n.x - origin.x) * 1.45,
-                3 + Math.sin(idx * 0.7) * 6,
+                4 + Math.sin(idx * 0.7) * 6,
                 (n.y - origin.y) * 1.45
             ]);
 
@@ -2301,9 +2652,11 @@ index
             const newTrack = {
                 id: 'custom_' + Date.now(),
                 name: rawName,
+                subtitle: 'Custom User-Built Spline Circuit',
                 tier: 'Custom',
                 theme,
-                roadWidth: 15.5,
+                roadWidth: 16.0,
+                bankStrength: 0.24,
                 medals: { bronze: 55000, silver: 44000, gold: 35000, author: 31000 },
                 checkpoints: [0.33, 0.66],
                 boosts: [0.22, 0.75],
@@ -2327,6 +2680,28 @@ index
             resetRace();
         }
 
+        function respawnAtLastCheckpoint() {
+            if (GAME.screen !== 'DRIVE' || GAME.countdownTimer > 0) return;
+            const spawnFrameIdx = GAME.lastPassedCpFrameIdx || 2;
+            const spawnFrame = activeTrackData.frames[spawnFrameIdx] || activeTrackData.frames[2];
+
+            carState.pos.copy(spawnFrame.pos);
+            carState.vel.set(0, 0, 0);
+            carState.vy = 0;
+            carState.isAirborne = false;
+            carState.yaw = Math.atan2(-spawnFrame.tangent.x, -spawnFrame.tangent.z);
+            carState.steerAngle = 0;
+            carState.speed = 0;
+            GAME.boostTimer = 0;
+            GAME.isDrifting = false;
+            GAME.isOffRoad = false;
+
+            playerCar.group.position.copy(carState.pos);
+            playerCar.group.rotation.set(0, carState.yaw, -spawnFrame.bankAngle);
+            audio.playClick();
+            showHudToast(GAME.nextCpIdx > 0 ? `Respawned at CP ${GAME.nextCpIdx}` : 'Respawned at Start');
+        }
+
         function resetRace() {
             clearSkidMarks();
             const startFrame = activeTrackData.frames[2];
@@ -2346,8 +2721,10 @@ index
             GAME.isRacing = false;
             GAME.boostTimer = 0;
             GAME.isDrifting = false;
+            GAME.isOnIce = false;
             GAME.isOffRoad = false;
             GAME.nextCpIdx = 0;
+            GAME.lastPassedCpFrameIdx = 2;
             GAME.currentSplits = [];
             GAME.currentGhostFrames = [];
             GAME.ghostRecordTimer = 0;
@@ -2424,7 +2801,6 @@ index
             document.getElementById('target-gold').textContent = formatTimeMs(trackObj.medals.gold).slice(0, 7);
             document.getElementById('target-author').textContent = formatTimeMs(trackObj.medals.author).slice(0, 7);
 
-            // Highlight earned medal boxes
             document.getElementById('medal-bronze').className = finalTime <= trackObj.medals.bronze
                 ? 'bg-amber-600/25 border border-amber-500/60 rounded-xl p-2'
                 : 'bg-slate-900/80 border border-white/10 rounded-xl p-2';
@@ -2443,7 +2819,7 @@ index
 
         /**
          * ============================================================================
-         * 9. PHYSICS, COLLISIONS & CHASE CAMERA
+         * 9. PHYSICS, BANKING ALIGNMENT, COLLISIONS & CHASE CAMERA
          * ============================================================================
          */
         function getClosestTrackFrame(pos) {
@@ -2456,7 +2832,6 @@ index
                 const dy = pos.y - f.pos.y;
                 const dz = pos.z - f.pos.z;
                 const horizSq = dx * dx + dz * dz;
-                // Elevation-aware weighting so Figure-8 overpasses never snap to the lower deck
                 const yWeight = carState.isAirborne ? 0.15 : (Math.abs(dy) > 5.5 ? 12.0 : 0.25);
                 const score = horizSq + dy * dy * yWeight;
                 if (score < bestScore) {
@@ -2474,8 +2849,8 @@ index
         function updatePhysicsAndTriggers(dt) {
             if (GAME.screen !== 'DRIVE') {
                 const t = performance.now() * 0.00025;
-                camera.position.set(Math.cos(t) * 190 + 90, 95, Math.sin(t) * 190 - 150);
-                camera.lookAt(90, 6, -150);
+                camera.position.set(Math.cos(t) * 210, 105, Math.sin(t) * 210);
+                camera.lookAt(0, 10, 0);
                 audio.updateEngine(0, false, false);
                 return;
             }
@@ -2506,6 +2881,7 @@ index
             const brake = GAME.keys.s ? 1 : 0;
             const steerInput = (GAME.keys.a ? 1 : 0) - (GAME.keys.d ? 1 : 0);
             let scrapedWallThisFrame = false;
+            let activeRoadFrame = activeTrackData.frames[0];
 
             for (let s = 0; s < subSteps; s++) {
                 const forward = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
@@ -2534,18 +2910,37 @@ index
                 forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -PHYSICS_CONFIG.reverseMaxSpeed, effectiveMaxSpeed);
 
                 const { frame: curFrame } = getClosestTrackFrame(carState.pos);
+                activeRoadFrame = curFrame;
                 const onIce = activeTrackData.iceZones.some(iz => curFrame.t >= iz.start && curFrame.t <= iz.end);
+                GAME.isOnIce = onIce;
 
-                GAME.isDrifting = (GAME.keys.space || onIce) && Math.abs(forwardSpeed) > 22 && Math.abs(steerInput) > 0.1;
-                const latGrip = onIce
-                    ? 0.978
-                    : (GAME.isDrifting ? PHYSICS_CONFIG.driftLateral : PHYSICS_CONFIG.gripLateral);
-                lateralSpeed *= Math.pow(latGrip, subDt * 60);
+                const driftRequested = (GAME.keys.space || GAME.keys.s || onIce) &&
+                    Math.abs(forwardSpeed) > 12 && Math.abs(steerInput) > 0.05;
+                GAME.isDrifting = driftRequested;
 
                 const speedNorm = Math.min(Math.abs(forwardSpeed) / PHYSICS_CONFIG.maxSpeed, 1);
+                const latGrip = onIce
+                    ? 0.985
+                    : (GAME.isDrifting ? 0.975 : PHYSICS_CONFIG.gripLateral);
+                lateralSpeed *= Math.pow(latGrip, subDt * 60);
+
+                if (GAME.isDrifting) {
+                    const driftKick = (25 + speedNorm * 34) * steerInput * subDt;
+                    lateralSpeed += driftKick;
+                    lateralSpeed = THREE.MathUtils.clamp(
+                        lateralSpeed,
+                        -Math.abs(forwardSpeed) * 0.72,
+                        Math.abs(forwardSpeed) * 0.72
+                    );
+
+                    if ((GAME.keys.space || GAME.keys.s) && !onIce) {
+                        forwardSpeed *= Math.pow(0.975, subDt);
+                    }
+                }
+
                 const steerFactor = THREE.MathUtils.lerp(1.0, PHYSICS_CONFIG.highSpeedSteerFloor, speedNorm);
                 const activeTurnRate = GAME.isDrifting
-                    ? PHYSICS_CONFIG.turnRate * (PHYSICS_CONFIG.driftTurnMult / 2.55)
+                    ? PHYSICS_CONFIG.turnRate * PHYSICS_CONFIG.driftTurnMult
                     : PHYSICS_CONFIG.turnRate;
 
                 if (Math.abs(forwardSpeed) > 0.8) {
@@ -2557,31 +2952,31 @@ index
                 carState.pos.addScaledVector(carState.vel, subDt);
 
                 const { frame, dist } = getClosestTrackFrame(carState.pos);
+                activeRoadFrame = frame;
                 const halfRoad = activeTrackData.roadWidth * 0.5 - 1.38;
 
-                // If the car rolls into an open-air jump gap without jumping, start falling
+                const toCar = carState.pos.clone().sub(frame.pos);
+                const lateralOffset = toCar.dot(frame.right);
+                // Compute exact surface height including corner banking tilt!
+                const bankedSurfaceY = frame.pos.y + lateralOffset * Math.sin(frame.bankAngle);
+
                 if (!carState.isAirborne && frame.isGap) {
                     carState.isAirborne = true;
                     carState.vy = 0;
                 }
 
-                // Vertical Jump / Gravity Physics (only land when NOT over an open-air gap)
                 if (carState.isAirborne) {
                     carState.vy -= 36 * subDt;
                     carState.pos.y += carState.vy * subDt;
-                    if (!frame.isGap && carState.pos.y <= frame.pos.y && carState.vy <= 0) {
-                        carState.pos.y = frame.pos.y;
+                    if (!frame.isGap && carState.pos.y <= bankedSurfaceY && carState.vy <= 0) {
+                        carState.pos.y = bankedSurfaceY;
                         carState.vy = 0;
                         carState.isAirborne = false;
                     }
                 } else {
-                    carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, frame.pos.y, 0.35);
+                    carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, bankedSurfaceY, 0.42);
                 }
 
-                const toCar = carState.pos.clone().sub(frame.pos);
-                const lateralOffset = toCar.dot(frame.right);
-
-                // Only apply side guardrail collisions when on solid track (not inside an open-air jump gap)
                 if (!frame.isGap && Math.abs(lateralOffset) > halfRoad && dist < activeTrackData.roadWidth * 1.4) {
                     const sign = Math.sign(lateralOffset);
                     carState.pos.addScaledVector(frame.right, -(lateralOffset - sign * halfRoad));
@@ -2594,9 +2989,8 @@ index
                     carState.vel.multiplyScalar(PHYSICS_CONFIG.railFriction);
                 }
 
-                if (dist > activeTrackData.roadWidth * 1.65 || carState.pos.y < frame.pos.y - 10) {
+                if (dist > activeTrackData.roadWidth * 1.65 || carState.pos.y < frame.pos.y - 11) {
                     GAME.isOffRoad = true;
-                    // Recover onto the nearest solid (non-gap) frame
                     let safeFrame = frame;
                     if (safeFrame.isGap) {
                         const curIdx = activeTrackData.frames.indexOf(frame);
@@ -2610,7 +3004,7 @@ index
                     carState.pos.copy(safeFrame.pos);
                     carState.vy = 0;
                     carState.isAirborne = false;
-                    carState.vel.multiplyScalar(0.5);
+                    carState.vel.multiplyScalar(0.45);
                     carState.yaw = Math.atan2(-safeFrame.tangent.x, -safeFrame.tangent.z);
                 } else {
                     GAME.isOffRoad = false;
@@ -2620,14 +3014,26 @@ index
             carState.speed = carState.vel.length();
 
             playerCar.group.position.copy(carState.pos);
+            playerCar.group.rotation.order = 'YXZ';
             playerCar.group.rotation.y = carState.yaw;
 
-            // Pitch car nose up/down when jumping off ramps
-            const targetPitch = carState.isAirborne ? THREE.MathUtils.clamp(carState.vy * 0.025, -0.35, 0.38) : 0;
-            playerCar.group.rotation.x = THREE.MathUtils.lerp(playerCar.group.rotation.x, targetPitch, 0.22);
+            // Project 3D road slope along the car's actual heading so pitch matches inclines/declines cleanly
+            const carForwardHoriz = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
+            const frameForwardHoriz = new THREE.Vector3(activeRoadFrame.tangent.x, 0, activeRoadFrame.tangent.z).normalize();
+            const headingDot = carForwardHoriz.dot(frameForwardHoriz);
+            const effectiveSlopeY = activeRoadFrame.tangent.y * headingDot;
+            const roadPitch = Math.asin(THREE.MathUtils.clamp(effectiveSlopeY, -0.45, 0.45));
 
-            const targetRoll = -steerInput * (carState.speed / PHYSICS_CONFIG.maxSpeed) * (GAME.isDrifting ? 0.14 : 0.07);
-            playerCar.group.rotation.z = THREE.MathUtils.lerp(playerCar.group.rotation.z, targetRoll, 0.2);
+            const targetPitch = carState.isAirborne
+                ? THREE.MathUtils.clamp(carState.vy * 0.025, -0.35, 0.38)
+                : roadPitch;
+            playerCar.group.rotation.x = THREE.MathUtils.lerp(playerCar.group.rotation.x, targetPitch, 0.28);
+
+            // Combine corner banking angle with body roll
+            const dynamicBodyRoll = -steerInput * (carState.speed / PHYSICS_CONFIG.maxSpeed) * (GAME.isDrifting ? 0.12 : 0.06);
+            const effectiveBank = activeRoadFrame.bankAngle * headingDot;
+            const targetRoll = (carState.isAirborne ? 0 : -effectiveBank) + dynamicBodyRoll;
+            playerCar.group.rotation.z = THREE.MathUtils.lerp(playerCar.group.rotation.z, targetRoll, 0.28);
 
             playerCar.wheels.forEach((w, idx) => {
                 w.rotation.x -= carState.speed * dt * 1.4;
@@ -2639,30 +3045,48 @@ index
                 playerCar.thrusterMesh.material.color.setHex(GAME.boostTimer > 0 ? 0x38bdf8 : 0xf59e0b);
             }
 
-            // Drift Smoke & Tire Skid Marks
-            if (GAME.isDrifting) {
-                const rearL = new THREE.Vector3(-1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
-                const rearR = new THREE.Vector3(1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+            // Drift Smoke & Tire Skid Marks (aligned cleanly to road pitch & banking)
+            if (GAME.isDrifting && !carState.isAirborne) {
+                const rearL = new THREE.Vector3(-1.05, 0.04, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+                const rearR = new THREE.Vector3(1.05, 0.04, 1.35).applyMatrix4(playerCar.group.matrixWorld);
 
                 skidTimer += dt;
                 if (skidTimer >= 0.025) {
                     skidTimer = 0;
-                    placeSkidMark(rearL, carState.yaw);
-                    placeSkidMark(rearR, carState.yaw);
+                    placeSkidMark(rearL, carState.yaw, roadPitch, effectiveBank);
+                    placeSkidMark(rearR, carState.yaw, roadPitch, effectiveBank);
                 }
 
                 if (Math.random() < 0.75) {
-                    spawnParticle(rearL, 0xf8fafc, 1.4, 0.6);
-                    spawnParticle(rearR, 0xf8fafc, 1.4, 0.6);
+                    const smokeColor = GAME.isOnIce ? 0xe0f2fe : 0xf8fafc;
+                    spawnParticle(rearL, smokeColor, 1.4, 0.6);
+                    spawnParticle(rearR, smokeColor, 1.4, 0.6);
                 }
             }
+            // Ghost Recording & Playback (includes full 3D pitch & roll alignment)
+            GAME.ghostRecordTimer += dt;
+            if (GAME.ghostRecordTimer >= 0.05) {
+                GAME.ghostRecordTimer = 0;
+                GAME.currentGhostFrames.push({
+                    t: GAME.raceTimeMs,
+                    x: carState.pos.x,
+                    y: carState.pos.y,
+                    z: carState.pos.z,
+                    yaw: carState.yaw,
+                    pitch: playerCar.group.rotation.x,
+                    roll: playerCar.group.rotation.z
+                });
+            }
 
-            // Guardrail Scrape Sparks
-            if (scrapedWallThisFrame && carState.speed > 15) {
-                spawnParticle(carState.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xfacc15, 2.5, 0.35);
-                if (scrapeSoundCooldown <= 0) {
-                    audio.playScrape();
-                    scrapeSoundCooldown = 0.12;
+            if (ghostCar.group.visible && GAME.pbData && GAME.pbData.ghost) {
+                const gFrames = GAME.pbData.ghost;
+                const gIdx = Math.min(Math.floor(GAME.raceTimeMs / 50), gFrames.length - 1);
+                if (gFrames[gIdx]) {
+                    ghostCar.group.position.set(gFrames[gIdx].x, gFrames[gIdx].y, gFrames[gIdx].z);
+                    ghostCar.group.rotation.order = 'YXZ';
+                    ghostCar.group.rotation.y = gFrames[gIdx].yaw;
+                    ghostCar.group.rotation.x = gFrames[gIdx].pitch || 0;
+                    ghostCar.group.rotation.z = gFrames[gIdx].roll || 0;
                 }
             }
 
@@ -2670,14 +3094,14 @@ index
 
             // Boost Pads & Overhead Boost Rings
             activeTrackData.boosts.forEach(b => {
-                if (carState.pos.distanceTo(b.frame.pos) < 5.5) {
+                if (carState.pos.distanceTo(b.frame.pos) < 5.8) {
                     if (GAME.boostTimer <= 0.2) audio.playBoost();
                     GAME.boostTimer = 1.25;
                 }
             });
 
             activeTrackData.rings.forEach(r => {
-                if (carState.pos.distanceTo(r.frame.pos) < activeTrackData.roadWidth * 0.55) {
+                if (carState.pos.distanceTo(r.frame.pos) < activeTrackData.roadWidth * 0.65) {
                     if (GAME.boostTimer <= 0.3) audio.playBoost();
                     GAME.boostTimer = 1.65;
                 }
@@ -2686,20 +3110,21 @@ index
             // Jump Ramps
             activeTrackData.jumps.forEach(j => {
                 if (j.cooldown > 0) j.cooldown -= dt;
-                if (!carState.isAirborne && j.cooldown <= 0 && carState.speed > 24 && carState.pos.distanceTo(j.frame.pos) < 7.0) {
+                if (!carState.isAirborne && j.cooldown <= 0 && carState.speed > 24 && carState.pos.distanceTo(j.frame.pos) < 7.2) {
                     carState.isAirborne = true;
-                    carState.vy = j.launchVy * Math.max(0.85, Math.min(carState.speed / 55, 1.35));
+                    carState.vy = j.launchVy * Math.max(0.88, Math.min(carState.speed / 55, 1.32));
                     j.cooldown = 1.0;
                     audio.playBoost();
                 }
             });
 
-            // Checkpoints & Split Deltas
+            // Ordered Checkpoints & Split Deltas (Cut-Proofing)
             if (GAME.nextCpIdx < activeTrackData.checkpoints.length) {
                 const cp = activeTrackData.checkpoints[GAME.nextCpIdx];
-                if (carState.pos.distanceTo(cp.frame.pos) < activeTrackData.roadWidth * 0.75) {
+                if (carState.pos.distanceTo(cp.frame.pos) < activeTrackData.roadWidth * 0.78) {
                     cp.passed = true;
                     cp.mesh.material.color.setHex(0x22c55e);
+                    GAME.lastPassedCpFrameIdx = cp.frameIdx;
 
                     const splitTime = GAME.raceTimeMs;
                     GAME.currentSplits.push(splitTime);
@@ -2713,12 +3138,13 @@ index
 
                     GAME.nextCpIdx++;
                     audio.playCheckpoint(isAhead);
+                    showHudToast(`Checkpoint ${GAME.nextCpIdx} / ${activeTrackData.checkpoints.length}`);
                 }
             }
 
-            // Finish Line
+            // Finish Line (only triggers after all checkpoints are cleared)
             if (GAME.nextCpIdx >= activeTrackData.checkpoints.length && activeTrackData.finishFrame) {
-                if (carState.pos.distanceTo(activeTrackData.finishFrame.pos) < activeTrackData.roadWidth * 0.75) {
+                if (carState.pos.distanceTo(activeTrackData.finishFrame.pos) < activeTrackData.roadWidth * 0.78) {
                     triggerFinish();
                 }
             }
@@ -2785,6 +3211,7 @@ index
 
             document.getElementById('hud-speed').textContent = Math.round(carState.speed * 2.85);
 
+            document.getElementById('hud-ice-badge').classList.toggle('hidden', !GAME.isOnIce);
             document.getElementById('hud-boost-badge').classList.toggle('hidden', GAME.boostTimer <= 0);
             document.getElementById('hud-drift-badge').classList.toggle('hidden', !GAME.isDrifting);
             document.getElementById('hud-offroad-tag').classList.toggle('hidden', !GAME.isOffRoad);
@@ -2802,12 +3229,17 @@ index
          * ============================================================================
          */
         window.addEventListener('keydown', (e) => {
+            if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
             const code = e.code;
             if (code === 'KeyW' || code === 'ArrowUp') GAME.keys.w = true;
             if (code === 'KeyS' || code === 'ArrowDown') GAME.keys.s = true;
             if (code === 'KeyA' || code === 'ArrowLeft') GAME.keys.a = true;
             if (code === 'KeyD' || code === 'ArrowRight') GAME.keys.d = true;
             if (code === 'Space') GAME.keys.space = true;
+            if (code === 'Backspace' && GAME.screen === 'DRIVE') {
+                e.preventDefault();
+                respawnAtLastCheckpoint();
+            }
             if (code === 'KeyR' && GAME.screen === 'DRIVE') {
                 audio.playClick();
                 resetRace();
@@ -2856,6 +3288,7 @@ index
         bindTouchPedal('touch-drift', 'space');
 
         document.getElementById('btn-hud-cam').addEventListener('click', cycleCameraMode);
+        document.getElementById('btn-hud-cp-respawn').addEventListener('click', respawnAtLastCheckpoint);
 
         document.getElementById('btn-hud-restart').addEventListener('click', () => {
             audio.playClick();
