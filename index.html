@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>PolyTrack — 3 Signature Circuits</title>
+    <!-- V7: Bullet/Ammo vehicle physics; V6 fallback if CDN unavailable. -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,500;0,600;0,700;0,800;0,900;1,800;1,900&display=swap" rel="stylesheet">
@@ -131,7 +132,6 @@
                     <button id="touch-right" class="touch-pedal w-16 h-16 rounded-2xl bg-slate-900/80 border border-white/20 text-white font-black text-2xl flex items-center justify-center shadow-lg">▶</button>
                 </div>
                 <div class="flex gap-2">
-                    <button id="touch-drift" class="touch-pedal px-3.5 h-16 rounded-2xl bg-amber-500/30 border border-amber-400/50 text-amber-200 font-black text-xs uppercase tracking-wider flex items-center justify-center shadow-lg">DRIFT</button>
                     <button id="touch-brake" class="touch-pedal w-14 h-16 rounded-2xl bg-rose-600/40 border border-rose-400/50 text-white font-black text-sm flex items-center justify-center shadow-lg">BRK</button>
                     <button id="touch-gas" class="touch-pedal w-16 h-16 rounded-2xl bg-emerald-500/40 border border-emerald-400/50 text-white font-black text-sm flex items-center justify-center shadow-lg">GAS</button>
                 </div>
@@ -144,8 +144,8 @@
                         <canvas id="minimap-canvas" width="124" height="124" class="rounded-xl bg-slate-950/80"></canvas>
                     </div>
                     <div class="hidden md:flex flex-col gap-1 bg-slate-950/85 border border-white/10 px-3.5 py-2.5 rounded-xl text-[11px] text-slate-300 font-semibold">
-                        <div><span class="text-white font-bold">W / ↑</span> Gas &nbsp;•&nbsp; <span class="text-white font-bold">S / ↓</span> Brake + Drift</div>
-                        <div><span class="text-white font-bold">A D / ← →</span> Steer &nbsp;•&nbsp; <span class="text-white font-bold">SPACE</span> Drift</div>
+                        <div><span class="text-white font-bold">W / ↑</span> Gas &nbsp;•&nbsp; <span class="text-white font-bold">S / ↓</span> Brake/Reverse</div>
+                        <div><span class="text-white font-bold">A D / ← →</span> Steer</div>
                         <div><span class="text-white font-bold">⌫ Backspace</span> CP Reset &nbsp;•&nbsp; <span class="text-white font-bold">R</span> Restart &nbsp;•&nbsp; <span class="text-white font-bold">C</span> Cam</div>
                     </div>
                 </div>
@@ -180,6 +180,9 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-open-garage" class="poly-btn bg-orange-500 hover:bg-orange-400 text-white text-xs font-extrabold uppercase tracking-wider px-3.5 py-2.5 rounded-xl border border-orange-300/30 shadow-lg">
+                        🎨 Car Skins
+                    </button>
                     <button id="btn-open-editor" class="poly-btn bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold uppercase tracking-wider px-3.5 py-2.5 rounded-xl border border-sky-300/30 shadow-lg">
                         🛠️ Track Builder
                     </button>
@@ -210,6 +213,17 @@
             <div id="menu-track-list" class="grid grid-cols-1 gap-3 overflow-y-auto pr-1 flex-1">
                 <!-- Populated dynamically -->
             </div>
+        </div>
+    </div>
+
+    <!-- Car skin picker: the live 3D car shows above the panel -->
+    <div id="garage-screen" style="display: none;" class="fixed inset-0 z-30 flex items-end justify-center p-3 sm:p-6">
+        <div class="glass-panel w-full max-w-3xl rounded-3xl p-4 sm:p-5 max-h-[55vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-white font-black italic text-2xl tracking-tight">CAR <span class="text-orange-500">SKINS</span></h2>
+                <button id="btn-close-garage" class="poly-btn bg-orange-500 hover:bg-orange-400 text-white font-black text-xs uppercase tracking-wider px-5 py-2.5 rounded-xl">Done</button>
+            </div>
+            <div id="garage-grid" class="grid grid-cols-4 gap-2"></div>
         </div>
     </div>
 
@@ -438,13 +452,6 @@
          */
         const ALL_TRACKS = [
             // TRACK 1: SUMMER 01 — SUNBURST SPEEDWAY
-            // Features:
-            // - Straight launch off the start line into a boost pad & banked right-hand sweeper
-            // - Flowing S-bend climb onto an elevated figure-8 overpass
-            // - CP1 right before the high-speed boost jump, with a long downhill landing transition
-            // - CP2 after the overpass to prevent any mid-track shortcuts, leading into a technical
-            //   drift hairpin with wide sawtooth apex kerbs (safe outside vs. fast inside drift line)
-            // - CP3 before the final turbo straight & checkered finish gantry
             {
                 id: 'summer_01_sunburst',
                 name: 'Summer 01 — Sunburst Speedway',
@@ -458,36 +465,30 @@
                 boosts: [0.11, 0.37, 0.88],
                 rings: [0.41, 0.93],
                 jumps: [
-                    // Takeoff at t=0.40 (y ~ 22), lands at t=0.455 onto a downward slope (y dropping 20 -> 12 -> 6)
                     { t: 0.40, launchVy: 19.5, gap: 0.046 }
                 ],
                 iceZones: [],
                 points: [
-                    [-210, 4, 160],   // 0.00: Clean straight launch off grid
-                    [-90,  4, 160],   // 0.08: High-speed boost straightaway
-                    [30,   6, 150],   // 0.15: Entry to wide banked sweeper
-                    [115,  9, 95],    // 0.22: Sweeping right-hand banked bowl
-                    [125, 14, -10],   // 0.29: Smooth climb toward overpass
-                    [65,  20, -95],   // 0.35: CP1 straight runway approach to jump
-                    [-35, 22, -135],  // 0.40: Jump ramp takeoff
-                    [-125, 19, -155], // 0.46: Downhill landing zone (preserves speed!)
-                    [-215, 12, -130], // 0.53: Smooth downhill sweep
-                    [-235,  6, -45],  // 0.60: CP2 anti-cut checkpoint & braking zone
-                    [-175,  5, 25],   // 0.67: Technical inside-apex drift hairpin entry
-                    [-85,   5, 15],   // 0.74: Hairpin exit into sweeping S-bend
-                    [-25,   5, -35],  // 0.80: Smooth S-transition
-                    [65,    5, -40],  // 0.85: CP3 before final sprint
-                    [185,   4, -40],  // 0.93: Turbo ring straightaway
-                    [305,   4, -40]   // 1.00: Wide dramatic finish straight
+                    [-210, 4, 160],
+                    [-90,  4, 160],
+                    [30,   6, 150],
+                    [115,  9, 95],
+                    [125, 14, -10],
+                    [65,  20, -95],
+                    [-35, 22, -135],
+                    [-125, 19, -155],
+                    [-215, 12, -130],
+                    [-235,  6, -45],
+                    [-175,  5, 25],
+                    [-85,   5, 15],
+                    [-25,   5, -35],
+                    [65,    5, -40],
+                    [185,   4, -40],
+                    [305,   4, -40]
                 ]
             },
 
             // TRACK 2: WINTER 01 — GLACIER DRIFTWAY
-            // Features:
-            // - Crisp alpine launch into rhythmic S-curves (no blind 90-degree corners)
-            // - CP1 before the first wide translucent ice drift sweeper (telegraphed by chevrons)
-            // - High-altitude ridge climb with CP2 at the summit before a dramatic downhill jump
-            // - Downward-sloped landing apron flowing into a second ice drift hairpin (CP3) and finish sprint
             {
                 id: 'winter_01_glacier',
                 name: 'Winter 01 — Glacier Driftway',
@@ -501,7 +502,6 @@
                 boosts: [0.10, 0.53, 0.88],
                 rings: [0.57, 0.92],
                 jumps: [
-                    // Takeoff at t=0.56 (y ~ 28), lands at t=0.615 onto a fast downhill slope (24 -> 15 -> 7)
                     { t: 0.56, launchVy: 20.0, gap: 0.046 }
                 ],
                 iceZones: [
@@ -509,31 +509,26 @@
                     { start: 0.78, end: 0.87 }
                 ],
                 points: [
-                    [-160, 6, 210],   // 0.00: Clean straight launch
-                    [-160, 6, 95],    // 0.08: Boost straight into rhythmic S-curve
-                    [-130, 8, 10],    // 0.15: Gentle S-curve right
-                    [-165, 10, -75],  // 0.22: CP1 before Glacier Ice Sweeper
-                    [-155, 12, -165], // 0.29: Wide translucent ice drift entry
-                    [-75,  14, -215], // 0.36: Ice apex (safe outside vs. fast inside slide)
-                    [25,   17, -195], // 0.43: Grip regain & uphill climb
-                    [95,   24, -140], // 0.50: CP2 summit runway before ridge jump
-                    [135,  28, -55],  // 0.56: Ridge jump takeoff
-                    [145,  23, 35],   // 0.62: Downward-sloped landing zone
-                    [125,  14, 120],  // 0.69: Fast downhill sweep
-                    [65,   8, 175],   // 0.76: CP3 before final ice hairpin
-                    [-25,  6, 175],   // 0.82: Second ice drift corner
-                    [-75,  5, 110],   // 0.88: Exit onto final boost straight
-                    [-75,  4, -10],   // 0.94: Turbo ring sprint
-                    [-75,  4, -125]   // 1.00: Checkered finish gate
+                    [-160, 6, 210],
+                    [-160, 6, 95],
+                    [-130, 8, 10],
+                    [-165, 10, -75],
+                    [-155, 12, -165],
+                    [-75,  14, -215],
+                    [25,   17, -195],
+                    [95,   24, -140],
+                    [135,  28, -55],
+                    [145,  23, 35],
+                    [125,  14, 120],
+                    [65,   8, 175],
+                    [-25,  6, 175],
+                    [-75,  5, 110],
+                    [-75,  4, -10],
+                    [-75,  4, -125]
                 ]
             },
 
             // TRACK 3: DESERT 01 — CANYON RUSH
-            // Features:
-            // - High-speed canyon launch into twin banked parabolic bowls
-            // - CP1 before a technical desert switchback chicane (rewards braking & clipping kerbs)
-            // - CP2 before a high-velocity canyon chasm jump with a steep downhill landing ramp
-            // - CP3 leading into a sweeping banked finale and aerial boost-ring finish
             {
                 id: 'desert_01_canyon',
                 name: 'Desert 01 — Canyon Rush',
@@ -547,32 +542,41 @@
                 boosts: [0.12, 0.57, 0.85],
                 rings: [0.61, 0.93],
                 jumps: [
-                    // Canyon Chasm Jump: takeoff at t=0.60 (y ~ 26), lands at t=0.655 on downhill slope (22 -> 12 -> 5)
                     { t: 0.60, launchVy: 21.0, gap: 0.048 },
-                    // Dramatic Final Finish Jump right before finish arch at t=0.92
                     { t: 0.91, launchVy: 17.5, gap: 0.038 }
                 ],
                 iceZones: [],
                 points: [
-                    [-240, 8, -140],  // 0.00: Clean straight canyon start
-                    [-115, 8, -140],  // 0.08: Early boost pad straight
-                    [-10,  10, -110], // 0.15: High-speed banked parabolic bowl #1
-                    [45,   12, -25],  // 0.21: Bowl apex
-                    [10,   11, 60],   // 0.27: CP1 before technical canyon switchback
-                    [-75,  9, 85],    // 0.34: Braking & drifting switchback left
-                    [-145, 9, 145],   // 0.41: Switchback right apex
-                    [-110, 13, 225],  // 0.48: Climbing out of canyon floor
-                    [-15,  21, 240],  // 0.54: CP2 straight runway toward chasm jump
-                    [85,   26, 220],  // 0.60: Canyon Chasm takeoff
-                    [175,  21, 175],  // 0.66: Steep downhill landing transition
-                    [225,  11, 95],   // 0.73: Sweeping banked bowl #2
-                    [205,  6, -5],    // 0.80: CP3 before final straightaway
-                    [145,  6, -85],   // 0.86: Boost strip alignment
-                    [75,   8, -145],  // 0.91: Final jump ramp through turbo ring
-                    [-10,  5, -215]   // 1.00: Dramatic downhill landing into finish gate
+                    [-240, 8, -140],
+                    [-115, 8, -140],
+                    [-10,  10, -110],
+                    [45,   12, -25],
+                    [10,   11, 60],
+                    [-75,  9, 85],
+                    [-145, 9, 145],
+                    [-110, 13, 225],
+                    [-15,  21, 240],
+                    [85,   26, 220],
+                    [175,  21, 175],
+                    [225,  11, 95],
+                    [205,  6, -5],
+                    [145,  6, -85],
+                    [75,   8, -145],
+                    [-10,  5, -215]
                 ]
             }
         ];
+        // FLAT_CAMPAIGN_V3: level decks with deliberate ramps, not auto-generated hills.
+        for (const track of ALL_TRACKS) {
+            track.flatCampaign = true;
+            track.bankStrength = 0;
+            track.points = track.points.map(p => [p[0], 4, p[2]]);
+            track.subtitle = track.tier === 'Summer' ? 'Flat Sweepers • Ramp • Technical Finish' : track.tier === 'Winter' ? 'Flat S-Curves • Ice Zones • Ramp' : 'Flat Switchbacks • Ramps • Fast Finish';
+            if (track.id === 'summer_01_sunburst') {
+                track.points.splice(-3, 3, [28, 4, -58], [48, 4, 2], [48, 4, 78]);
+            }
+        }
+
 
         /**
          * ============================================================================
@@ -614,11 +618,9 @@
             c.width = 512; c.height = 512;
             const ctx = c.getContext('2d');
 
-            // Base asphalt slate
             ctx.fillStyle = '#293241';
             ctx.fillRect(0, 0, 512, 512);
 
-            // Subtle asphalt aggregate grain
             for (let i = 0; i < 6500; i++) {
                 const gx = Math.random() * 512;
                 const gy = Math.random() * 512;
@@ -627,7 +629,6 @@
                 ctx.fillRect(gx, gy, 2, 2);
             }
 
-            // Subtle racing-line tire wear tracks
             const leftGroove = ctx.createLinearGradient(90, 0, 190, 0);
             leftGroove.addColorStop(0, 'rgba(15,23,42,0)');
             leftGroove.addColorStop(0.5, 'rgba(15,23,42,0.28)');
@@ -642,12 +643,10 @@
             ctx.fillStyle = rightGroove;
             ctx.fillRect(322, 0, 100, 512);
 
-            // Crisp outer white shoulder lines
             ctx.fillStyle = '#f8fafc';
             ctx.fillRect(14, 0, 12, 512);
             ctx.fillRect(486, 0, 12, 512);
 
-            // Center dashed divider
             ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
             ctx.fillRect(251, 32, 10, 160);
             ctx.fillRect(251, 288, 10, 160);
@@ -745,15 +744,12 @@
             ctx.lineWidth = 10;
             ctx.strokeRect(5, 5, 118, 118);
 
-            // Draw high-contrast directional chevron pointing Left (-1) or Right (+1)
             ctx.fillStyle = '#facc15';
             ctx.beginPath();
             if (turnDir > 0) {
-                // Right chevron >>
                 ctx.moveTo(28, 24); ctx.lineTo(68, 64); ctx.lineTo(28, 104);
                 ctx.lineTo(52, 104); ctx.lineTo(92, 64); ctx.lineTo(52, 24);
             } else {
-                // Left chevron <<
                 ctx.moveTo(100, 24); ctx.lineTo(60, 64); ctx.lineTo(100, 104);
                 ctx.lineTo(76, 104); ctx.lineTo(36, 64); ctx.lineTo(76, 24);
             }
@@ -811,17 +807,23 @@
         };
 
         const PHYSICS_CONFIG = {
-            maxSpeed: 88,
-            reverseMaxSpeed: 28,
-            acceleration: 56,
-            braking: 76,
-            coastFriction: 0.991,
-            gripLateral: 0.68,
-            driftLateral: 0.992,
-            turnRate: 1.85,
-            driftTurnMult: 1.58,
-            highSpeedSteerFloor: 0.58,
-            railFriction: 0.965
+            step: 1 / 120,
+            maxSpeed: 92,
+            boostSpeed: 118,
+            reverseMaxSpeed: 19,
+            acceleration: 46,
+            braking: 22,
+            gravity: 30,
+            wheelbase: 2.7,
+            steerLow: 0.5,
+            steerHigh: 0.16,
+            steerResponse: 24,
+            grip: 40,
+            iceGrip: 10,
+            rollingResistance: 0.5,
+            airDrag: 0.0003,
+            wallRestitution: 0.1,
+            wheelRadius: 0.48
         };
 
         const carState = {
@@ -878,11 +880,9 @@
                 return m;
             };
 
-            // 1. Central Floorpan & Monocoque Tub
             addPart(new THREE.BoxGeometry(1.74, 0.14, 4.45), trimDarkMat, [0, 0.30, 0.02], [0, 0, 0], false);
             addPart(new THREE.BoxGeometry(1.66, 0.38, 3.85), bodyMat, [0, 0.54, 0.08]);
 
-            // 2. Sculpted Front Fascia, Grille & Sloped Hood
             addPart(new THREE.BoxGeometry(2.22, 0.07, 0.72), carbonMat, [0, 0.27, -2.26], [0.03, 0, 0]);
             addPart(new THREE.BoxGeometry(0.07, 0.22, 0.55), carbonMat, [-1.11, 0.36, -2.18]);
             addPart(new THREE.BoxGeometry(0.07, 0.22, 0.55), carbonMat, [1.11, 0.36, -2.18]);
@@ -902,7 +902,6 @@
             addPart(new THREE.BoxGeometry(0.06, 0.04, 1.54), accentMat, [-0.18, 0.80, -1.62], [0.16, 0, 0], false);
             addPart(new THREE.BoxGeometry(0.06, 0.04, 1.54), accentMat, [0.18, 0.80, -1.62], [0.16, 0, 0], false);
 
-            // 3. Flared Wheel Arches & Side Skirts
             const buildFenderFlare = (xSign, zPos) => {
                 addPart(new THREE.BoxGeometry(0.28, 0.12, 0.68), bodyDarkMat, [xSign * 1.12, 0.88, zPos]);
                 addPart(new THREE.BoxGeometry(0.28, 0.34, 0.24), bodyDarkMat, [xSign * 1.12, 0.72, zPos - 0.42], [0.48, 0, 0]);
@@ -922,7 +921,6 @@
                 addPart(new THREE.BoxGeometry(0.16, 0.28, 0.46), trimDarkMat, [side * 1.06, 0.60, 0.66], [0, -side * 0.18, 0], false);
             });
 
-            // 4. Greenhouse Cabin & Roof Scoop
             addPart(new THREE.BoxGeometry(1.36, 0.44, 1.78), glassMat, [0, 0.96, 0.14]);
             addPart(new THREE.BoxGeometry(1.26, 0.48, 0.10), glassMat, [0, 0.97, -0.78], [-0.52, 0, 0]);
             addPart(new THREE.BoxGeometry(0.11, 0.54, 0.14), carbonMat, [-0.66, 0.98, -0.76], [-0.52, 0, -0.14]);
@@ -945,7 +943,6 @@
                 addPart(new THREE.BoxGeometry(0.22, 0.13, 0.16), bodyMat, [side * 1.00, 0.88, -0.56], [0, -side * 0.18, 0]);
             });
 
-            // 5. Rear Haunches, Swan-Neck GT Wing, Diffuser & Exhausts
             addPart(new THREE.BoxGeometry(1.68, 0.26, 0.95), bodyMat, [0, 0.76, 1.66]);
             addPart(new THREE.BoxGeometry(1.16, 0.08, 0.78), carbonMat, [0, 0.90, 1.62], [0, 0, 0], false);
             addPart(new THREE.BoxGeometry(1.88, 0.14, 0.24), bodyDarkMat, [0, 0.88, 2.08], [0.24, 0, 0]);
@@ -965,7 +962,6 @@
                 addPart(new THREE.BoxGeometry(0.05, 0.24, 0.42), carbonMat, [f, 0.35, 2.12], [-0.15, 0, 0], false);
             }
 
-            // 6. Emissive Headlights, DRLs, Taillights & Exhaust Tips
             if (!isGhost) {
                 const headMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
                 const drlMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
@@ -989,7 +985,6 @@
                 });
             }
 
-            // 7. Detailed Tires, Multi-Spoke Alloy Rims & Brake Calipers
             const wheels = [];
             const tireGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.42, 22);
             tireGeo.rotateZ(Math.PI / 2);
@@ -1075,12 +1070,116 @@
             scene.add(group);
             const carScale = 1.18;
             group.scale.set(carScale, carScale, carScale);
-            return { group, wheels, thrusterMesh };
+            const mats = { body: bodyMat, dark: bodyDarkMat, accent: accentMat, rim: rimMat, hub: hubMat, caliper: caliperMat };
+            return { group, wheels, thrusterMesh, mats };
         }
 
         const playerCar = buildCarMesh(false);
         const ghostCar = buildCarMesh(true);
         ghostCar.group.visible = false;
+
+        // CAR SKINS: add an entry here to make a new one
+        const SKINS = [
+            { name: 'Sunburst', body: '#f97316', dark: '#c2410c', accent: '#f8fafc', rim: '#f1f5f9', hub: '#f97316', caliper: '#ef4444' },
+            { name: 'Midnight', body: '#111827', dark: '#030712', accent: '#f59e0b', rim: '#fbbf24', hub: '#111827', caliper: '#f59e0b' },
+            { name: 'Glacier', body: '#e0f2fe', dark: '#0284c7', accent: '#0ea5e9', rim: '#bae6fd', hub: '#0284c7', caliper: '#0ea5e9' },
+            { name: 'Gold Rush', body: '#eab308', dark: '#a16207', accent: '#1c1917', rim: '#fde047', hub: '#1c1917', caliper: '#1c1917', metal: 0.55, rough: 0.18 },
+            { name: 'Neon Pulse', body: '#2e1065', dark: '#1e1b4b', accent: '#22d3ee', rim: '#e879f9', hub: '#22d3ee', caliper: '#e879f9', glow: '#0891b2' },
+            { name: 'Camo', pattern: 'camo', dark: '#1a2e05', accent: '#d6d3d1', rim: '#57534e', hub: '#a3a380', caliper: '#f97316', metal: 0.05, rough: 0.85 },
+            { name: 'Galaxy', pattern: 'galaxy', dark: '#1e1b4b', accent: '#c4b5fd', rim: '#ddd6fe', hub: '#7c3aed', caliper: '#22d3ee' },
+            { name: 'Hazard', pattern: 'hazard', dark: '#171717', accent: '#171717', rim: '#404040', hub: '#facc15', caliper: '#facc15' }
+        ];
+        let skinIdx = 0, garageOpen = false;
+
+        function makeSkinTexture(kind) {
+            const c = document.createElement('canvas');
+            c.width = c.height = 128;
+            const g = c.getContext('2d');
+            const fill = (color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+            if (kind === 'camo') {
+                fill('#4d7c0f', 0, 0, 128, 128);
+                for (let i = 0; i < 45; i++) {
+                    g.fillStyle = ['#1a2e05', '#a3a380', '#713f12'][i % 3];
+                    g.beginPath();
+                    g.ellipse(Math.random() * 128, Math.random() * 128, 8 + Math.random() * 14, 5 + Math.random() * 9, Math.random() * 3, 0, Math.PI * 2);
+                    g.fill();
+                }
+            } else if (kind === 'galaxy') {
+                const grad = g.createLinearGradient(0, 0, 128, 128);
+                grad.addColorStop(0, '#1e1b4b');
+                grad.addColorStop(0.5, '#7c3aed');
+                grad.addColorStop(1, '#0e7490');
+                fill(grad, 0, 0, 128, 128);
+                for (let i = 0; i < 90; i++) {
+                    const s = Math.random() < 0.1 ? 3 : 1.5;
+                    fill('#ffffff', Math.random() * 128, Math.random() * 128, s, s);
+                }
+            } else {
+                fill('#facc15', 0, 0, 128, 128);
+                g.fillStyle = '#171717';
+                for (let x = -128; x < 128; x += 64) {
+                    g.beginPath();
+                    g.moveTo(x, 128); g.lineTo(x + 32, 128); g.lineTo(x + 160, 0); g.lineTo(x + 128, 0);
+                    g.fill();
+                }
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        function applySkin(i) {
+            const s = SKINS[i], m = playerCar.mats;
+            if (s.pattern && !s.tex) s.tex = makeSkinTexture(s.pattern);
+            m.body.map = s.tex || null;
+            m.body.color.set(s.tex ? '#ffffff' : s.body);
+            m.body.metalness = s.metal ?? 0.38;
+            m.body.roughness = s.rough ?? 0.24;
+            m.body.needsUpdate = true;
+            ['dark', 'accent', 'rim', 'hub', 'caliper'].forEach(k => m[k].color.set(s[k]));
+            m.accent.emissive.set(s.glow || '#000000');
+            skinIdx = i;
+            try { localStorage.setItem('polytrack-skin', s.name); } catch (e) {}
+        }
+
+        function renderGarage() {
+            const grid = document.getElementById('garage-grid');
+            grid.innerHTML = '';
+            SKINS.forEach((s, i) => {
+                if (s.pattern && !s.tex) s.tex = makeSkinTexture(s.pattern);
+                const b = document.createElement('button');
+                b.className = 'poly-btn p-1.5 sm:p-2 rounded-xl bg-slate-800/85 text-white text-[10px] sm:text-xs font-extrabold border-2 ' + (i === skinIdx ? 'border-orange-500' : 'border-transparent');
+                b.setAttribute('aria-pressed', i === skinIdx);
+                const paint = s.tex ? `url(${s.tex.image.toDataURL()}) center/cover`
+                    : `linear-gradient(105deg, ${s.body} 44%, ${s.accent} 44% 58%, ${s.body} 58%)`;
+                b.innerHTML = `<span class="block h-8 sm:h-12 rounded-lg mb-1.5" style="background:${paint}"></span>${s.name}`;
+                b.addEventListener('click', () => {
+                    audio.init();
+                    audio.playClick();
+                    applySkin(i);
+                    renderGarage();
+                    grid.children[i].focus();
+                });
+                grid.appendChild(b);
+            });
+        }
+
+        document.getElementById('btn-open-garage').addEventListener('click', () => {
+            audio.init();
+            audio.playClick();
+            garageOpen = true;
+            ghostCar.group.visible = false;
+            playerCar.thrusterMesh.visible = false;
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('garage-screen').style.display = 'flex';
+            renderGarage();
+        });
+        document.getElementById('btn-close-garage').addEventListener('click', () => {
+            audio.playClick();
+            setActiveScreen('MENU');
+        });
+
+        let savedSkin = null;
+        try { savedSkin = localStorage.getItem('polytrack-skin'); } catch (e) {}
+        applySkin(Math.max(0, SKINS.findIndex(s => s.name === savedSkin)));
 
         // Smoke & Spark Particle Pool
         const particlePool = [];
@@ -1157,6 +1256,7 @@
         }
 
         function clearSkidMarks() {
+            clearTireTrails();
             for (let i = 0; i < skidPool.length; i++) {
                 skidPool[i].visible = false;
             }
@@ -1254,7 +1354,6 @@
             scene.background = new THREE.Color(pal.skyMid);
             scene.fog = new THREE.FogExp2(pal.fog, 0.00085);
 
-            // 1. Clean Sky Gradient Dome (1 draw call)
             envGroup.add(createSkyGradientDome(pal.skyTop, pal.skyMid, pal.skyBot));
 
             let sumX = 0, sumZ = 0;
@@ -1262,7 +1361,6 @@
             const centerX = sumX / sampledFrames.length;
             const centerZ = sumZ / sampledFrames.length;
 
-            // 2. Sculpted Low-Poly Mountain Valley Terrain (1 draw call)
             const terrainGeo = new THREE.PlaneGeometry(2600, 2600, 44, 44);
             terrainGeo.rotateX(-Math.PI / 2);
             const posAttr = terrainGeo.attributes.position;
@@ -1310,7 +1408,6 @@
             terrainMesh.receiveShadow = true;
             envGroup.add(terrainMesh);
 
-            // 3. Instanced Alpine Mountain Peaks Ring
             const peakCount = 32;
             const peakGeo = new THREE.ConeGeometry(1, 1, 6);
             peakGeo.translate(0, 0.5, 0);
@@ -1348,15 +1445,13 @@
             envGroup.add(peakInst);
             envGroup.add(capInst);
 
-            // 4. Architectural Bridge Pier Columns, Footings, Capitals & Cross-Beams
             const pierBents = [];
             const braceTransforms = [];
             const halfSpan = scaledWidth * 0.34;
-            const bellyOffset = 2.40; // Anchors cleanly under the trapezoidal box-girder belly
+            const bellyOffset = 2.40;
 
             for (let i = 10; i < sampledFrames.length - 10; i += 18) {
                 const f = sampledFrames[i];
-                // Skip piers near jump gaps or low ground so columns never poke through decks
                 let nearGap = false;
                 for (let g = -6; g <= 6; g++) {
                     const checkF = sampledFrames[THREE.MathUtils.clamp(i + g, 0, sampledFrames.length - 1)];
@@ -1449,9 +1544,8 @@
                 envGroup.add(strutInst);
             }
 
-            // 5. High-Clearance Trackside Lighting Pylons (placed strictly outside outer guardrail)
             const lightPoles = [];
-            const railOuterOffset = scaledWidth * 0.5 + 0.95; // Matches railThick = 0.95
+            const railOuterOffset = scaledWidth * 0.5 + 0.95;
             for (let i = 18; i < sampledFrames.length - 18; i += 28) {
                 const f = sampledFrames[i];
                 if (f.isGap) continue;
@@ -1504,7 +1598,6 @@
                 envGroup.add(lampInst);
             }
 
-            // 6. Theme-Specific Valley Scenery Props (strictly outside track exclusion radius)
             function isFarFromTrack(x, z, minDist = 48) {
                 for (let i = 0; i < sampledFrames.length; i += 3) {
                     const p = sampledFrames[i].pos;
@@ -1596,7 +1689,6 @@
             }
         }
 
-        // Helper: orient any 3D object flush to a spline frame's tangent, right & normal vectors
         function alignObjectToFrame(obj, frame, extraLocalPitch = 0) {
             const rotMat = new THREE.Matrix4().makeBasis(
                 frame.right,
@@ -1625,7 +1717,7 @@
             const deckDepth = 1.75;
 
             const jumpList = trackObj.jumps || [];
-            const gapRanges = jumpList.map(jCfg => ({
+            const gapRanges = trackObj.flatCampaign ? [] : jumpList.map(jCfg => ({
                 start: jCfg.t + 0.008,
                 end: jCfg.t + (jCfg.gap || 0.046)
             }));
@@ -1647,28 +1739,28 @@
                 sampledFrames.push({ t, pos, tangent, right, up, bankAngle: 0, turnCurvature: 0, isGap: isInJumpGap(t) });
             }
 
-            // Automatically lift any crossing sections into clean overpasses with generous vertical clearance
-            const minHorizontalClearance = scaledWidth * 1.45;
-            const minVerticalClearance = 14.5;
+            if (!trackObj.flatCampaign) {
+                const minHorizontalClearance = scaledWidth * 1.45;
+                const minVerticalClearance = 14.5;
 
-            for (let i = 0; i < sampledFrames.length; i++) {
-                for (let j = i + 35; j < sampledFrames.length; j++) {
-                    const a = sampledFrames[i].pos;
-                    const b = sampledFrames[j].pos;
-                    const horizDist = Math.hypot(a.x - b.x, a.z - b.z);
+                for (let i = 0; i < sampledFrames.length; i++) {
+                    for (let j = i + 35; j < sampledFrames.length; j++) {
+                        const a = sampledFrames[i].pos;
+                        const b = sampledFrames[j].pos;
+                        const horizDist = Math.hypot(a.x - b.x, a.z - b.z);
 
-                    if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
-                        const boostNeeded = (a.y + minVerticalClearance) - b.y;
-                        const rampRadius = 30;
-                        for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
-                            const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
-                            sampledFrames[k].pos.y += boostNeeded * weight;
+                        if (horizDist < minHorizontalClearance && Math.abs(b.y - a.y) < minVerticalClearance) {
+                            const boostNeeded = (a.y + minVerticalClearance) - b.y;
+                            const rampRadius = 30;
+                            for (let k = Math.max(0, j - rampRadius); k <= Math.min(sampledFrames.length - 1, j + rampRadius); k++) {
+                                const weight = 0.5 * (1 + Math.cos(Math.PI * (k - j) / rampRadius));
+                                sampledFrames[k].pos.y += boostNeeded * weight;
+                            }
                         }
                     }
                 }
             }
 
-            // Recompute tangents, turn curvature, and smooth corner banking roll angles
             const bankStrength = trackObj.bankStrength !== undefined ? trackObj.bankStrength : 0.24;
             const rawBanks = new Array(sampledFrames.length).fill(0);
 
@@ -1677,20 +1769,17 @@
                 const next = sampledFrames[Math.min(sampledFrames.length - 1, i + 1)].pos;
                 sampledFrames[i].tangent.subVectors(next, prev).normalize();
 
-                // Measure horizontal turn rate between prev and next tangents for smooth banking & chevron signs
                 const prevF = sampledFrames[Math.max(0, i - 6)];
                 const nextF = sampledFrames[Math.min(sampledFrames.length - 1, i + 6)];
                 const t1 = new THREE.Vector3(prevF.tangent.x, 0, prevF.tangent.z).normalize();
                 const t2 = new THREE.Vector3(nextF.tangent.x, 0, nextF.tangent.z).normalize();
-                const crossY = t1.x * t2.z - t1.z * t2.x; // >0 = turning right, <0 = turning left
+                const crossY = t1.x * t2.z - t1.z * t2.x;
                 sampledFrames[i].turnCurvature = crossY;
 
-                // Keep start/finish and jump takeoffs flat, bank smoothly through corners
                 const edgeFade = Math.min(1, i / 28) * Math.min(1, (sampledFrames.length - 1 - i) / 28);
                 rawBanks[i] = THREE.MathUtils.clamp(crossY * bankStrength * 4.5, -0.28, 0.28) * edgeFade;
             }
 
-            // Smooth bank angles with a Gaussian-like moving average so transitions are butter-smooth
             for (let i = 0; i < sampledFrames.length; i++) {
                 let sum = 0, wSum = 0;
                 for (let k = -12; k <= 12; k++) {
@@ -1702,14 +1791,12 @@
                 const bank = sum / wSum;
                 sampledFrames[i].bankAngle = bank;
 
-                // Rotate right and up vectors around the forward tangent by bankAngle
                 const flatRight = new THREE.Vector3().crossVectors(sampledFrames[i].tangent, new THREE.Vector3(0, 1, 0)).normalize();
                 const flatUp = new THREE.Vector3().crossVectors(flatRight, sampledFrames[i].tangent).normalize();
                 sampledFrames[i].right.copy(flatRight).multiplyScalar(Math.cos(bank)).addScaledVector(flatUp, Math.sin(bank)).normalize();
                 sampledFrames[i].up.copy(flatUp).multiplyScalar(Math.cos(bank)).addScaledVector(flatRight, -Math.sin(bank)).normalize();
             }
 
-            // 1. Main Asphalt Surface + Sawtooth Rumble Kerbs
             const roadPositions = [];
             const roadUVs = [];
             const roadIndices = [];
@@ -1718,7 +1805,6 @@
             const kerbUVs = [];
             const kerbIndices = [];
 
-            // 2. Sculpted Concrete Jersey Barriers & Box-Girder Spine
             const wallPositions = [];
             const wallUVs = [];
             const wallIndices = [];
@@ -1726,7 +1812,6 @@
             const capPositions = [];
             const capIndices = [];
 
-            // 3. Tubular Steel Catch-Fence Rails
             const tubePositions = [];
             const tubeIndices = [];
 
@@ -1916,7 +2001,6 @@
             }));
             trackGroup.add(capMesh);
 
-            // 4B. Sightline Wayfinding Corner Chevrons (aligned cleanly to 3D frame outside turns)
             const leftChevronBoards = [];
             const rightChevronBoards = [];
             for (let i = 18; i < sampledFrames.length - 18; i += 9) {
@@ -1962,7 +2046,6 @@
             buildChevronInstances(leftChevronBoards, textures.chevronLeft);
             buildChevronInstances(rightChevronBoards, textures.chevronRight);
 
-            // 5. High-Clearance Overhead Truss Gantry Arches (perpendicular to 3D track frame, plinths outside outer barrier)
             function addArch(frame, isFinish) {
                 const archGroup = new THREE.Group();
                 archGroup.position.copy(frame.pos);
@@ -1972,7 +2055,6 @@
                 const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
                 const pillarMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.35, metalness: 0.3 });
 
-                // Seat plinths outside the outer guardrail wall (halfW + railThick + 0.85) with height = 9.5 clearance
                 const pillarCenterX = halfW + railThick + 0.85;
                 [-1, 1].forEach(side => {
                     const px = side * pillarCenterX;
@@ -2027,7 +2109,6 @@
                 return banner;
             }
 
-            // Starting grid painted boxes lifted cleanly above asphalt (y = +0.06) with polygonOffset
             const startGridFrame = sampledFrames[2];
             const gridGroup = new THREE.Group();
             gridGroup.position.copy(startGridFrame.pos);
@@ -2073,8 +2154,8 @@
                 cpObjects.push({ frame: f, frameIdx: fIdx, mesh: bannerMesh, passed: false });
             });
 
-            // 6. Sculpted Launch Ramps (flush y=0 base aligned to 3D frame) & Downhill Landing Aprons
             const jumpObjects = [];
+            const bulletRampMeshes = [];
             jumpList.forEach(jCfg => {
                 const fIdx = Math.floor(jCfg.t * segments);
                 const f = sampledFrames[fIdx];
@@ -2082,26 +2163,23 @@
                 rampGroup.position.copy(f.pos);
                 alignObjectToFrame(rampGroup, f, 0);
 
-                // Build a clean wedge prism whose flat bottom sits strictly at y = 0 (never sinks below deck)
                 const rampW = scaledWidth * 0.94;
-                const rampLen = 8.4;
-                const rampRise = 1.95;
+                const rampLen = 24;
+                const rampRise = 0.78;
                 const hw = rampW * 0.5;
                 const hl = rampLen * 0.5;
 
                 const wedgeGeo = new THREE.BufferGeometry();
                 const wVerts = new Float32Array([
-                    // Bottom face (y = 0)
                     -hw, 0,  hl,   hw, 0,  hl,   hw, 0, -hl,  -hw, 0, -hl,
-                    // Top sloped face (entry y = 0.04 at +hl, launch lip y = rampRise at -hl)
                     -hw, 0.04, hl, hw, 0.04, hl, hw, rampRise, -hl, -hw, rampRise, -hl
                 ]);
                 const wIndices = [
-                    0, 2, 1, 0, 3, 2,       // Bottom
-                    4, 5, 6, 4, 6, 7,       // Top slope
-                    3, 7, 6, 3, 6, 2,       // Front vertical face
-                    0, 4, 7, 0, 7, 3,       // Left side
-                    1, 2, 6, 1, 6, 5        // Right side
+                    0, 2, 1, 0, 3, 2,
+                    4, 5, 6, 4, 6, 7,
+                    3, 7, 6, 3, 6, 2,
+                    0, 4, 7, 0, 7, 3,
+                    1, 2, 6, 1, 6, 5
                 ];
                 wedgeGeo.setAttribute('position', new THREE.BufferAttribute(wVerts, 3));
                 wedgeGeo.setIndex(wIndices);
@@ -2112,6 +2190,7 @@
                     new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35, metalness: 0.25 })
                 );
                 rampGroup.add(rampMesh);
+                bulletRampMeshes.push(rampMesh);
 
                 const rampAngle = Math.atan2(rampRise - 0.04, rampLen);
                 [-1, 1].forEach(side => {
@@ -2147,7 +2226,6 @@
 
                 trackGroup.add(rampGroup);
 
-                // Landing threshold apron aligned cleanly to the downward-sloped landing frame (y = +0.07)
                 const landT = Math.min(0.98, jCfg.t + (jCfg.gap || 0.046) + 0.006);
                 const landFrame = sampledFrames[Math.floor(landT * segments)];
                 const landGroup = new THREE.Group();
@@ -2180,10 +2258,10 @@
 
                 trackGroup.add(landGroup);
 
-                jumpObjects.push({ frame: f, launchVy: jCfg.launchVy || 19.5, cooldown: 0 });
+                jumpObjects.push({ frame: f, launchVy: jCfg.launchVy || 19.5, cooldown: 0,
+                    length: rampLen, rise: rampRise, width: rampW });
             });
 
-            // 7. Framed Turbo Boost Pads (aligned to full 3D slope & bank at y = +0.10)
             const boostObjects = [];
             (trackObj.boosts || []).forEach(tVal => {
                 const fIdx = Math.floor(tVal * segments);
@@ -2226,7 +2304,6 @@
                 boostObjects.push({ frame: f });
             });
 
-            // 8. High-Clearance Cyber Speed Portals (aligned perpendicular to 3D track slope)
             const ringObjects = [];
             (trackObj.rings || []).forEach(tVal => {
                 const fIdx = Math.floor(tVal * segments);
@@ -2265,7 +2342,6 @@
                 ringObjects.push({ frame: f });
             });
 
-            // 9. Visual Translucent Ice Patches lifted cleanly above road plane (y = +0.05) with polygonOffset
             const iceZones = trackObj.iceZones || [];
             const iceMat = new THREE.MeshBasicMaterial({
                 color: 0xbae6fd,
@@ -2305,6 +2381,7 @@
                 finishFrame
             };
 
+            buildBulletTrack([roadMesh, kerbMesh, wallMesh, capMesh, ...bulletRampMeshes]);
             rebuildEnvironmentBackdrop(sampledFrames, trackObj.theme, scaledWidth);
         }
 
@@ -2425,6 +2502,12 @@
 
         function setActiveScreen(screenName) {
             GAME.screen = screenName;
+            if (garageOpen) {
+                garageOpen = false;
+                camera.fov = 65;
+                camera.updateProjectionMatrix();
+            }
+            document.getElementById('garage-screen').style.display = 'none';
             document.getElementById('hud').style.display = screenName === 'DRIVE' ? 'flex' : 'none';
             document.getElementById('main-menu').style.display = screenName === 'MENU' ? 'flex' : 'none';
             document.getElementById('finish-screen').style.display = screenName === 'FINISH' ? 'flex' : 'none';
@@ -2541,7 +2624,6 @@
             });
         }
 
-        // Tier Filter Tabs
         document.querySelectorAll('.tier-tab').forEach(tab => {
             tab.addEventListener('click', () => {
                 audio.init();
@@ -2555,7 +2637,6 @@
             });
         });
 
-        // Custom Track Builder Logic
         let editorNodes = [
             { x: 210, y: 270 },
             { x: 210, y: 190 },
@@ -2692,12 +2773,27 @@
             carState.yaw = Math.atan2(-spawnFrame.tangent.x, -spawnFrame.tangent.z);
             carState.steerAngle = 0;
             carState.speed = 0;
+            carState.yawRate = 0;
+            carState.brakeDrift = 0;
+            carState.driftHold = 0;
+            carState.driftDirection = 0;
+            carState.driftCameraOffset = 0;
+            carState.pitch = 0;
+            physicsAccumulator = 0;
+            breakTireTrails();
+            skidTimer = 0;
+            scrapeSoundCooldown = 0;
+            GAME.isOnIce = false;
+            activeTrackData.jumps.forEach(j => j.cooldown = 0);
+            [...activeTrackData.boosts, ...activeTrackData.rings].forEach(b => b.cooldown = 0);
             GAME.boostTimer = 0;
             GAME.isDrifting = false;
             GAME.isOffRoad = false;
 
             playerCar.group.position.copy(carState.pos);
             playerCar.group.rotation.set(0, carState.yaw, -spawnFrame.bankAngle);
+            resetBulletVehicle(spawnFrame);
+            if (bullet) renderBulletCar();
             audio.playClick();
             showHudToast(GAME.nextCpIdx > 0 ? `Respawned at CP ${GAME.nextCpIdx}` : 'Respawned at Start');
         }
@@ -2712,9 +2808,24 @@
             carState.yaw = Math.atan2(-startFrame.tangent.x, -startFrame.tangent.z);
             carState.steerAngle = 0;
             carState.speed = 0;
+            carState.yawRate = 0;
+            carState.brakeDrift = 0;
+            carState.driftHold = 0;
+            carState.driftDirection = 0;
+            carState.driftCameraOffset = 0;
+            carState.pitch = 0;
+            physicsAccumulator = 0;
+            breakTireTrails();
+            skidTimer = 0;
+            scrapeSoundCooldown = 0;
+            GAME.isOnIce = false;
+            activeTrackData.jumps.forEach(j => j.cooldown = 0);
+            [...activeTrackData.boosts, ...activeTrackData.rings].forEach(b => b.cooldown = 0);
 
             playerCar.group.position.copy(carState.pos);
             playerCar.group.rotation.set(0, carState.yaw, 0);
+            resetBulletVehicle(startFrame);
+            if (bullet) renderBulletCar();
 
             GAME.raceTimeMs = 0;
             GAME.countdownTimer = 1.6;
@@ -2726,7 +2837,7 @@
             GAME.nextCpIdx = 0;
             GAME.lastPassedCpFrameIdx = 2;
             GAME.currentSplits = [];
-            GAME.currentGhostFrames = [];
+            GAME.currentGhostFrames = [{t: 0, x: carState.pos.x, y: carState.pos.y, z: carState.pos.z, yaw: carState.yaw, pitch: 0, roll: 0}];
             GAME.ghostRecordTimer = 0;
 
             activeTrackData.checkpoints.forEach(cp => {
@@ -2823,34 +2934,805 @@
          * ============================================================================
          */
         function getClosestTrackFrame(pos) {
+            const frames = activeTrackData.frames;
+            let best = null;
             let bestScore = Infinity;
-            let bestDist = Infinity;
-            let bestFrame = activeTrackData.frames[0];
-            for (let i = 0; i < activeTrackData.frames.length; i++) {
-                const f = activeTrackData.frames[i];
-                const dx = pos.x - f.pos.x;
-                const dy = pos.y - f.pos.y;
-                const dz = pos.z - f.pos.z;
-                const horizSq = dx * dx + dz * dz;
-                const yWeight = carState.isAirborne ? 0.15 : (Math.abs(dy) > 5.5 ? 12.0 : 0.25);
-                const score = horizSq + dy * dy * yWeight;
+            for (let i = 0; i < frames.length - 1; i++) {
+                const a = frames[i], b = frames[i + 1];
+                const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+                const lengthSq = dx * dx + dz * dz;
+                if (lengthSq < 1e-8) continue;
+                const raw = ((pos.x - a.pos.x) * dx + (pos.z - a.pos.z) * dz) / lengthSq;
+                const u = Math.max(0, Math.min(1, raw));
+                const x = a.pos.x + dx * u, z = a.pos.z + dz * u;
+                const y = a.pos.y + (b.pos.y - a.pos.y) * u;
+                const d2 = (pos.x - x) ** 2 + (pos.z - z) ** 2;
+                const bank = (a.bankAngle || 0) * (1 - u) + (b.bankAngle || 0) * u;
+                const lat = ((pos.x - x) * -dz + (pos.z - z) * dx) / Math.sqrt(lengthSq);
+                const dy = pos.y - (y + lat * Math.tan(bank));
+                const score = d2 + dy * dy * (carState.isAirborne ? (dy < -1 ? 8 : 0.55) : 5);
                 if (score < bestScore) {
                     bestScore = score;
-                    bestDist = Math.sqrt(horizSq);
-                    bestFrame = f;
+                    best = {a, b, u, x, y, z, d2, i, raw, bank};
                 }
             }
-            return { frame: bestFrame, dist: bestDist };
+            if (!best) return null;
+            const {a,b,u,x,y,z,d2,i,raw,bank} = best;
+            const tangent = b.pos.clone().sub(a.pos).normalize();
+            const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+            const t = a.t + (b.t - a.t) * u;
+            const lateral = (pos.x - x) * right.x + (pos.z - z) * right.z;
+            let height = y + lateral * Math.tan(bank);
+            let slope = tangent.y / Math.max(0.001, Math.hypot(tangent.x, tangent.z));
+            let ramp = null;
+            for (const j of activeTrackData.jumps) {
+                const along = (pos.x - j.frame.pos.x) * j.frame.tangent.x + (pos.z - j.frame.pos.z) * j.frame.tangent.z;
+                const cross = (pos.x - j.frame.pos.x) * j.frame.right.x + (pos.z - j.frame.pos.z) * j.frame.right.z;
+                const length = j.length, halfLength = length / 2;
+                if (Math.abs(t - j.frame.t) < 0.035 && along >= -halfLength && along <= halfLength && Math.abs(cross) <= j.width / 2) {
+                    height += 0.04 + (along + halfLength) * ((j.rise - 0.04) / length);
+                    slope += (j.rise - 0.04) / length;
+                    ramp = j;
+                    break;
+                }
+            }
+            const beyondEnd = (i === 0 && raw < 0) || (i === frames.length - 2 && raw > 1);
+            return { frame: {t, pos: new THREE.Vector3(x,height,z), tangent, right,
+                    isGap: (a.isGap || b.isGap) && !ramp, bankAngle: bank}, dist: Math.sqrt(d2), slope, ramp, beyondEnd,
+                lateral };
         }
 
         let skidTimer = 0;
         let scrapeSoundCooldown = 0;
+        let physicsAccumulator = 0;
+
+        function approach(value, target, amount) {
+            return value + Math.max(-amount, Math.min(amount, target - value));
+        }
+
+        function crossedGate(prev, next, frame, halfWidth, verticalLimit = 7) {
+            const tx = frame.tangent.x, ty = frame.tangent.y, tz = frame.tangent.z;
+            const a = (prev.x - frame.pos.x) * tx + (prev.z - frame.pos.z) * tz + (prev.y - frame.pos.y) * ty;
+            const b = (next.x - frame.pos.x) * tx + (next.z - frame.pos.z) * tz + (next.y - frame.pos.y) * ty;
+            if (!(a <= 0 && b > 0)) return false;
+            const u = -a / (b - a);
+            const x = prev.x + (next.x - prev.x) * u - frame.pos.x;
+            const z = prev.z + (next.z - prev.z) * u - frame.pos.z;
+            const y = prev.y + (next.y - prev.y) * u - frame.pos.y;
+            const lateral = x * frame.right.x + y * frame.right.y + z * frame.right.z;
+            const height = frame.up ? x * frame.up.x + y * frame.up.y + z * frame.up.z : y;
+            return Math.abs(lateral) <= halfWidth && height >= -0.8 && height <= verticalLimit;
+        }
+
+        // POLYTRACK_TIRE_TRAILS_V5 — visual only, independent of handling.
+        const tireTrailLimit = 8192;
+        const tireTrailVertices = new Float32Array(tireTrailLimit * 18);
+        const tireTrailGeometry = new THREE.BufferGeometry();
+        const tireTrailAttribute = new THREE.BufferAttribute(tireTrailVertices, 3);
+        tireTrailAttribute.setUsage(THREE.DynamicDrawUsage);
+        tireTrailGeometry.setAttribute('position', tireTrailAttribute);
+        tireTrailGeometry.setDrawRange(0, 0);
+        const tireTrailMesh = new THREE.Mesh(tireTrailGeometry, new THREE.MeshBasicMaterial({
+            color: 0x08090b, side: THREE.DoubleSide, polygonOffset: true,
+            polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        }));
+        tireTrailMesh.frustumCulled = false;
+        scene.add(tireTrailMesh);
+        let tireTrailCursor = 0, tireTrailCount = 0;
+        let tireTrailPrevious = [null, null];
+        let tireTrailActive = false;
+        function breakTireTrails() {
+            tireTrailPrevious = [null, null];
+            tireTrailActive = false;
+        }
+        function clearTireTrails() {
+            breakTireTrails();
+            tireTrailCursor = 0;
+            tireTrailCount = 0;
+            tireTrailGeometry.setDrawRange(0, 0);
+        }
+        function tireTrailQuad(a, b) {
+            let k = tireTrailCursor * 18;
+            for (const p of [a[0], a[1], b[0], a[1], b[1], b[0]]) {
+                tireTrailVertices[k++] = p.x;
+                tireTrailVertices[k++] = p.y;
+                tireTrailVertices[k++] = p.z;
+            }
+            tireTrailCursor = (tireTrailCursor + 1) % tireTrailLimit;
+            tireTrailCount = Math.min(tireTrailCount + 1, tireTrailLimit);
+            tireTrailGeometry.setDrawRange(0, tireTrailCount * 6);
+            tireTrailAttribute.needsUpdate = true;
+        }
+        function tireTrailContact(x, z) {
+            const probe = new THREE.Vector3(x, carState.pos.y, z);
+            const road = getClosestTrackFrame(probe);
+            if (!road || road.beyondEnd || road.frame.isGap ||
+                Math.abs(road.lateral) > activeTrackData.roadWidth / 2 - 0.08 ||
+                Math.abs(road.frame.pos.y - carState.pos.y) > 1.25) return null;
+            probe.y = road.frame.pos.y + 0.027;
+            return probe;
+        }
+        function updateTireTrails(active) {
+            if (!active || carState.isAirborne || carState.speed < 12) {
+                breakTireTrails();
+                return;
+            }
+            tireTrailActive = true;
+            const sin = Math.sin(carState.yaw), cos = Math.cos(carState.yaw);
+            for (let i = 0; i < 2; i++) {
+                const offset = i === 0 ? -1.05 : 1.05;
+                const x = carState.pos.x + 1.35 * sin + offset * cos;
+                const z = carState.pos.z + 1.35 * cos - offset * sin;
+                const prev = tireTrailPrevious[i];
+                if (prev) {
+                    const distance = Math.hypot(x - prev.x, z - prev.z);
+                    if (distance < 0.38) continue;
+                    if (distance > 4) tireTrailPrevious[i] = null;
+                }
+                const width = 0.25;
+                const edges = [tireTrailContact(x - cos * width, z + sin * width),
+                               tireTrailContact(x + cos * width, z - sin * width)];
+                if (!edges[0] || !edges[1]) {
+                    tireTrailPrevious[i] = null;
+                    continue;
+                }
+                if (tireTrailPrevious[i]) tireTrailQuad(tireTrailPrevious[i].edges, edges);
+                tireTrailPrevious[i] = {x, z, edges};
+            }
+        }
+
+        // V7: Bullet rigid chassis + four raycast wheels. No direct yaw or velocity correction.
+        const BULLET_CONFIG = {
+            mass: 650, restLength: 0.32, radius: 0.48, centerHeight: 0.685,
+            suspension: 65, compression: 4.4, relaxation: 5.0,
+            grip: 3.5, iceGrip: 0.95, maxSteer: 0.52, steerResponse: 22,
+            engineAcceleration: 40, brakeImpulse: 34, reverseAcceleration: 12,
+            rearGripMultiplier: 1.18, stabilitySlip: 0.22, stabilityFullSlip: 0.58,
+            stabilityResponse: 10, launchMinSpeed: 12, launchMaxVy: 4.5,
+            rampMaxSpeed: 52, rampApproachDecel: 75,
+            brakeDriftRearGrip: 0.34, brakeDriftFrontGrip: 0.98,
+            brakeDriftFrontBrake: 0.72, brakeDriftRearBrake: 1.05
+        };
+        let bullet = null;
+        const bulletFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+        const bulletQuat = new THREE.Quaternion();
+        const bulletEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const bulletForward = new THREE.Vector3();
+        const bulletUp = new THREE.Vector3();
+        const bulletCenter = new THREE.Vector3();
+
+        function initBullet(A) {
+            const cfg = new A.btDefaultCollisionConfiguration();
+            const dispatcher = new A.btCollisionDispatcher(cfg);
+            const broadphase = new A.btDbvtBroadphase();
+            const solver = new A.btSequentialImpulseConstraintSolver();
+            const world = new A.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, cfg);
+            const gravity = new A.btVector3(0, -PHYSICS_CONFIG.gravity, 0);
+            world.setGravity(gravity);
+            A.destroy(gravity);
+            const info = world.getSolverInfo?.();
+            info?.set_m_numIterations?.(12);
+            const extents = new A.btVector3(1.08, 0.32, 2.15);
+            const shape = new A.btBoxShape(extents);
+            A.destroy(extents);
+            shape.setMargin(0.035);
+            const transform = new A.btTransform();
+            transform.setIdentity();
+            const motion = new A.btDefaultMotionState(transform);
+            const inertia = new A.btVector3(0, 0, 0);
+            shape.calculateLocalInertia(BULLET_CONFIG.mass, inertia);
+            const ci = new A.btRigidBodyConstructionInfo(BULLET_CONFIG.mass, motion, shape, inertia);
+            const body = new A.btRigidBody(ci);
+            A.destroy(ci); A.destroy(inertia);
+            body.setFriction(0.22);
+            body.setRestitution(0.12);
+            body.setDamping(0.018, 0.18);
+            body.setActivationState(4);
+            body.setCcdMotionThreshold?.(0.4);
+            body.setCcdSweptSphereRadius?.(0.28);
+            world.addRigidBody(body);
+            const tuning = new A.btVehicleTuning();
+            tuning.set_m_maxSuspensionForce?.(24000);
+            tuning.set_m_maxSuspensionTravelCm?.(25);
+            const raycaster = new A.btDefaultVehicleRaycaster(world);
+            const vehicle = new A.btRaycastVehicle(tuning, body, raycaster);
+            vehicle.setCoordinateSystem(0, 1, 2);
+            world.addAction(vehicle);
+            const direction = new A.btVector3(0, -1, 0);
+            const axle = new A.btVector3(-1, 0, 0);
+            [[1.12, 1.35], [-1.12, 1.35], [1.15, -1.35], [-1.15, -1.35]].forEach(([x, z], i) => {
+                const connection = new A.btVector3(x, 0, z);
+                const w = vehicle.addWheel(connection, direction, axle, BULLET_CONFIG.restLength, BULLET_CONFIG.radius, tuning, i < 2);
+                w.set_m_suspensionStiffness(BULLET_CONFIG.suspension);
+                w.set_m_wheelsDampingCompression(BULLET_CONFIG.compression);
+                w.set_m_wheelsDampingRelaxation(BULLET_CONFIG.relaxation);
+                w.set_m_frictionSlip(BULLET_CONFIG.grip);
+                w.set_m_rollInfluence(0.12);
+                w.set_m_maxSuspensionForce?.(24000);
+                A.destroy(connection);
+            });
+            A.destroy(direction); A.destroy(axle);
+            bullet = {A, cfg, dispatcher, broadphase, solver, world, shape, motion, body, tuning, raycaster, vehicle,
+                transform, zero: new A.btVector3(0,0,0), origin: new A.btVector3(0,0,0),
+                rotation: new A.btQuaternion(0,0,0,1), track: null, contacts: [true,true,true,true],
+                angular: new A.btVector3(0,0,0), launchVelocity: new A.btVector3(0,0,0),
+                travelSign: 1, launchTimer: 0};
+        }
+
+        function buildBulletTrack(meshes) {
+            if (!bullet) return;
+            const {A, world} = bullet;
+            if (bullet.track) {
+                const t = bullet.track;
+                world.removeRigidBody(t.body);
+                for (const obj of [t.body, t.motion, t.shape, t.tri]) A.destroy(obj);
+                bullet.track = null;
+            }
+            const tri = new A.btTriangleMesh(true, true);
+            const points = [new A.btVector3(0,0,0), new A.btVector3(0,0,0), new A.btVector3(0,0,0)];
+            const p = new THREE.Vector3();
+            trackGroup.updateMatrixWorld(true);
+            for (const mesh of meshes) {
+                const attr = mesh.geometry.getAttribute('position');
+                const index = mesh.geometry.index;
+                const count = index ? index.count : attr.count;
+                for (let i = 0; i + 2 < count; i += 3) {
+                    for (let j = 0; j < 3; j++) {
+                        p.fromBufferAttribute(attr, index ? index.getX(i+j) : i+j).applyMatrix4(mesh.matrixWorld);
+                        points[j].setValue(p.x,p.y,p.z);
+                    }
+                    tri.addTriangle(points[0], points[1], points[2], false);
+                }
+            }
+            points.forEach(p => A.destroy(p));
+            const shape = new A.btBvhTriangleMeshShape(tri, true, true);
+            shape.setMargin(0.02);
+            const tr = new A.btTransform(); tr.setIdentity();
+            const motion = new A.btDefaultMotionState(tr);
+            const ci = new A.btRigidBodyConstructionInfo(0, motion, shape, bullet.zero);
+            const body = new A.btRigidBody(ci);
+            body.setFriction(0.9); body.setRestitution(0.08);
+            world.addRigidBody(body);
+            A.destroy(ci); A.destroy(tr);
+            bullet.track = {tri, shape, motion, body};
+        }
+
+        function resetBulletVehicle(frame) {
+            if (!bullet) return;
+            const b = bullet;
+            const up = frame.up || new THREE.Vector3(0,1,0);
+            const forward = frame.tangent.clone().normalize();
+            const right = new THREE.Vector3().crossVectors(up, forward).normalize();
+            const correctedUp = new THREE.Vector3().crossVectors(forward, right).normalize();
+            const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, correctedUp, forward));
+            const p = frame.pos.clone().addScaledVector(correctedUp, BULLET_CONFIG.centerHeight);
+            b.origin.setValue(p.x,p.y,p.z);
+            b.rotation.setValue(q.x,q.y,q.z,q.w);
+            b.transform.setIdentity(); b.transform.setOrigin(b.origin); b.transform.setRotation(b.rotation);
+            b.body.setWorldTransform(b.transform);
+            b.body.setCenterOfMassTransform?.(b.transform);
+            b.motion.setWorldTransform(b.transform);
+            b.body.setLinearVelocity(b.zero); b.body.setAngularVelocity(b.zero);
+            b.body.clearForces(); b.body.activate(true);
+            b.world.updateSingleAabb?.(b.body);
+            b.vehicle.resetSuspension();
+            for (let i=0;i<4;i++) {
+                b.vehicle.applyEngineForce(0,i); b.vehicle.setBrake(0,i); b.vehicle.setSteeringValue(0,i);
+                b.vehicle.updateWheelTransform(i,false);
+            }
+            b.contacts = [true,true,true,true];
+            b.stuckTime = 0;
+            b.travelSign = 1;
+            b.launchTimer = 0;
+            syncBulletCar();
+        }
+
+        function syncBulletCar() {
+            const b = bullet;
+            const tr = b.body.getWorldTransform();
+            const p = tr.getOrigin(), q = tr.getRotation(), v = b.body.getLinearVelocity();
+            bulletCenter.set(p.x(),p.y(),p.z());
+            bulletQuat.set(q.x(),q.y(),q.z(),q.w()).multiply(bulletFlip).normalize();
+            bulletUp.set(0,1,0).applyQuaternion(bulletQuat);
+            bulletForward.set(0,0,-1).applyQuaternion(bulletQuat);
+            carState.pos.copy(bulletCenter).addScaledVector(bulletUp,-BULLET_CONFIG.centerHeight);
+            carState.vel.set(v.x(),0,v.z());
+            carState.vy = v.y();
+            carState.speed = carState.vel.length();
+            bulletEuler.setFromQuaternion(bulletQuat,'YXZ');
+            carState.yaw = bulletEuler.y; carState.pitch = bulletEuler.x; carState.roll = bulletEuler.z;
+            carState.yawRate = b.body.getAngularVelocity().y();
+        }
+
+        function bulletWheelContact(i) {
+            const wheel = bullet.vehicle.getWheelInfo(i);
+            const ray = wheel.get_m_raycastInfo?.();
+            if (ray && typeof ray.get_m_isInContact === 'function') return ray.get_m_isInContact();
+            const p = bullet.vehicle.getWheelTransformWS(i).getOrigin();
+            const probe = new THREE.Vector3(p.x(),p.y()-BULLET_CONFIG.radius,p.z());
+            const road = getClosestTrackFrame(probe);
+            return !!road && !road.beyondEnd && !road.frame.isGap && Math.abs(road.lateral)<activeTrackData.roadWidth/2 && Math.abs(probe.y-road.frame.pos.y)<0.22;
+        }
+
+        function nextDriftState(previous, hold, direction, brake, gas, steer, speed, signed, grounded, slip, h) {
+            if (!grounded || speed < 7 || signed < -0.7) return {blend:0, hold:0, direction:0};
+            previous = previous || 0;
+            hold = hold || 0;
+            direction = direction || 0;
+            const entry = brake && Math.abs(steer) > 0.1 && signed > 5 && speed > 11;
+            const opposite = direction !== 0 && steer * direction < -0.15;
+            const sameDir = direction !== 0 && steer * direction > 0.1;
+            let target = 0;
+
+            if (entry && (!opposite || previous < 0.18)) {
+                direction = Math.sign(steer);
+                const speedNorm = THREE.MathUtils.clamp((speed - 11) / 18, 0, 1);
+                target = speedNorm * speedNorm * (3 - 2 * speedNorm);
+                if (target > 0.10) hold = 0.85;
+            } else if (opposite) {
+                hold = Math.max(0, hold - h * 2.8);
+                target = previous * 0.25;
+            } else {
+                const decayRate = (gas && sameDir && Math.abs(slip) > 0.14) ? 0.38 : (gas ? 0.85 : 0.65);
+                hold = Math.max(0, hold - h * decayRate);
+                if (hold > 0 && previous > 0.10) {
+                    const holdRatio = hold / 0.85;
+                    target = Math.min(previous, 0.58 + 0.34 * holdRatio);
+                } else if (gas && sameDir && Math.abs(slip) > 0.14 && previous > 0.12) {
+                    target = Math.min(previous, 0.42);
+                }
+            }
+
+            if (speed < 11) { target = 0; hold = 0; }
+            if (Math.abs(slip) > 1.05) { target = 0; hold = 0; }
+
+            const response = target > previous ? 9.5 : (opposite ? 7.5 : 4.2);
+            const blend = THREE.MathUtils.lerp(previous, target, 1 - Math.exp(-response * h));
+            return {blend: blend < 0.012 ? 0 : blend, hold, direction: blend < 0.012 ? 0 : direction};
+        }
+
+        function updateDriftState(brake, gas, steer, speed, signed, grounded, slip, h) {
+            const state = nextDriftState(carState.brakeDrift, carState.driftHold, carState.driftDirection,
+                brake, gas, steer, speed, signed, grounded, slip, h);
+            carState.brakeDrift = state.blend;
+            carState.driftHold = state.hold;
+            carState.driftDirection = state.direction;
+            return state.blend;
+        }
+        function stableYawRate(rawYaw, slip, speed, h, ice, drift = 0) {
+            const v = BULLET_CONFIG;
+            const cap = 2.55 / (1 + Math.pow(Math.max(0, speed - 12) / 42, 1.6));
+            const limit = Math.max(0.32, cap * 1.25);
+            const clamped = THREE.MathUtils.clamp(rawYaw, -limit, limit);
+            if (speed < 7) return clamped;
+            const onset = THREE.MathUtils.lerp(v.stabilitySlip, 0.56, drift);
+            const full = THREE.MathUtils.lerp(v.stabilityFullSlip, 0.92, drift);
+            const weight = THREE.MathUtils.clamp((Math.abs(slip) - onset) / (full - onset), 0, 1);
+            const recovery = THREE.MathUtils.clamp(-slip * 2.5, -limit, limit);
+            const outward = clamped * slip > 0;
+            const controlled = outward && drift > 0
+                ? clamped * (1 - drift * 0.78 * THREE.MathUtils.clamp((Math.abs(slip) - 0.34) / 0.38, 0, 1))
+                : clamped;
+            const resp = THREE.MathUtils.lerp(v.stabilityResponse, 6.5, drift);
+            return THREE.MathUtils.lerp(controlled, recovery, weight * (1 - Math.exp(-resp * h)));
+        }
+
+        function stabilizeBulletYaw(h, ice) {
+            const b = bullet;
+            if (!b.contacts.some(Boolean) || b.launchTimer > 0 || bulletUp.y < 0.55) return;
+            const speed = carState.speed;
+            const fx = -Math.sin(carState.yaw), fz = -Math.cos(carState.yaw);
+            const signed = carState.vel.x * fx + carState.vel.z * fz;
+            if (speed < 5 && Math.abs(signed) > 0.4) b.travelSign = Math.sign(signed);
+            const side = (carState.vel.x * Math.cos(carState.yaw) - carState.vel.z * Math.sin(carState.yaw)) * b.travelSign;
+            const slip = Math.atan2(side, signed * b.travelSign);
+            const av = b.body.getAngularVelocity();
+            const drift = carState.brakeDrift || 0;
+            const steer = Number(GAME.keys.a) - Number(GAME.keys.d);
+            let rawYaw = av.y();
+            if (drift > 0.05 && GAME.keys.s && steer && Math.abs(slip) < 0.32 && signed > 8) {
+                const cap = 2.55 / (1 + Math.pow(Math.max(0, speed - 12) / 42, 1.6));
+                const target = steer * cap * 0.92;
+                if (rawYaw * steer >= 0 && Math.abs(rawYaw) < Math.abs(target)) {
+                    rawYaw = THREE.MathUtils.lerp(rawYaw, target,
+                        drift * (1 - Math.exp(-3.6 * h)));
+                }
+            }
+            const yaw = stableYawRate(rawYaw, slip, speed, h, ice, drift);
+            if (Math.abs(yaw - av.y()) > 1e-5) {
+                b.angular.setValue(av.x(), yaw, av.z());
+                b.body.setAngularVelocity(b.angular);
+                carState.yawRate = yaw;
+            }
+        }
+
+        function rampSpeedLimit(distanceToLip) {
+            const v = BULLET_CONFIG;
+            return Math.sqrt(v.rampMaxSpeed ** 2 + 2 * v.rampApproachDecel * Math.max(0, distanceToLip));
+        }
+
+        function rampLaunchSpeed(speed, slope, currentVy) {
+            const v = BULLET_CONFIG;
+            return THREE.MathUtils.clamp(Math.max(currentVy, speed * slope + 1.6, 2.4), 0, v.launchMaxVy);
+        }
+
+        function rampSafetyAt(pos, velocity) {
+            for (const j of activeTrackData.jumps) {
+                const f = j.frame;
+                const offset = pos.clone().sub(f.pos);
+                const along = offset.dot(f.tangent), side = offset.dot(f.right);
+                const forward = velocity.dot(f.tangent);
+                const lip = j.length / 2;
+                if (forward < 1 || Math.abs(side) > j.width / 2 + 1 ||
+                    along < -lip - 65 || along > lip + 35 ||
+                    offset.dot(f.up) < -1 || offset.dot(f.up) > 18) continue;
+                return {j, along, lip, forward, side};
+            }
+            return null;
+        }
+
+        function limitBulletRampMotion(afterStep) {
+            const b = bullet, v = BULLET_CONFIG;
+            const zone = rampSafetyAt(carState.pos, carState.vel);
+            if (!zone) return;
+            const vel = b.body.getLinearVelocity();
+            const speed = Math.hypot(vel.x(), vel.z());
+            const limit = rampSpeedLimit(zone.lip - zone.along - 2);
+            const onApproach = zone.along <= zone.lip + 2;
+            const scale = onApproach && speed > limit ? limit / speed : 1;
+            const nearLip = zone.along >= -zone.lip - 2;
+            const vy = nearLip ? Math.min(vel.y(), v.launchMaxVy) : vel.y();
+            if (scale < 1 || vy !== vel.y()) {
+                b.launchVelocity.setValue(vel.x() * scale, vy, vel.z() * scale);
+                b.body.setLinearVelocity(b.launchVelocity);
+                syncBulletCar();
+            }
+            if (afterStep && nearLip && (zone.along <= zone.lip + 3 || carState.isAirborne)) {
+                const av = b.body.getAngularVelocity();
+                const pitch = THREE.MathUtils.clamp(av.x(), -0.65, 0.65);
+                const roll = THREE.MathUtils.clamp(av.z(), -0.65, 0.65);
+                if (pitch !== av.x() || roll !== av.z()) {
+                    b.angular.setValue(pitch, av.y(), roll);
+                    b.body.setAngularVelocity(b.angular);
+                }
+            }
+        }
+
+        function tryBulletRampLaunch(prev) {
+            const b = bullet, v = BULLET_CONFIG;
+            if (b.launchTimer > 0 || bulletUp.y < 0.55) return false;
+            for (const j of activeTrackData.jumps) {
+                if (j.cooldown > 0) continue;
+                const f = j.frame;
+                const launchAlong = j.length / 2 + 0.8;
+                const gate = {pos: f.pos.clone().addScaledVector(f.tangent, launchAlong),
+                    tangent: f.tangent, right: f.right, up: f.up};
+                const forwardSpeed = carState.vel.dot(f.tangent);
+                const sideSpeed = carState.vel.dot(f.right);
+                if (forwardSpeed < v.launchMinSpeed || Math.abs(sideSpeed) > forwardSpeed * 0.20 ||
+                    !crossedGate(prev, carState.pos, gate, j.width / 2 - 3.0, j.rise + 0.9)) continue;
+                const relativeHeight = carState.pos.clone().sub(gate.pos).dot(f.up);
+                if (relativeHeight < -0.35 || relativeHeight > j.rise + 0.65 || !b.contacts.some(Boolean)) continue;
+                const vel = b.body.getLinearVelocity(), av = b.body.getAngularVelocity();
+                const vy = rampLaunchSpeed(forwardSpeed, (j.rise - 0.04) / j.length, vel.y());
+                const scale = Math.min(1, v.rampMaxSpeed / Math.max(1, Math.hypot(vel.x(), vel.z())));
+                b.launchVelocity.setValue(vel.x() * scale, vy, vel.z() * scale);
+                b.body.setLinearVelocity(b.launchVelocity);
+                b.angular.setValue(THREE.MathUtils.clamp(av.x(), -0.45, 0.45),
+                    THREE.MathUtils.clamp(av.y(), -0.45, 0.45), THREE.MathUtils.clamp(av.z(), -0.45, 0.45));
+                b.body.setAngularVelocity(b.angular);
+                b.body.activate(true);
+                j.cooldown = 1.5;
+                b.launchTimer = 0.08;
+                syncBulletCar();
+                carState.isAirborne = true;
+                breakTireTrails();
+                return true;
+            }
+            return false;
+        }
+
+        function stepBulletVehicle(h) {
+            const b = bullet, c = PHYSICS_CONFIG, v = BULLET_CONFIG;
+            b.launchTimer = Math.max(0, b.launchTimer - h);
+            limitBulletRampMotion(false);
+            const prev = carState.pos.clone(), prevVel = carState.vel.clone();
+            const steer = Number(GAME.keys.a)-Number(GAME.keys.d);
+            const gas = GAME.keys.w, brake = GAME.keys.s;
+            const road = getClosestTrackFrame(prev);
+            const ice = !!road && !carState.isAirborne && activeTrackData.iceZones.some(z=>road.frame.t>=z.start && road.frame.t<=z.end);
+            GAME.isOnIce = ice;
+            const speed = carState.speed;
+            const signed = carState.vel.dot(bulletForward);
+            const grounded = !carState.isAirborne && b.contacts.some(Boolean) && bulletUp.y > 0.55;
+            const sideSpeed = carState.vel.x * Math.cos(carState.yaw) - carState.vel.z * Math.sin(carState.yaw);
+            const slipAngle = Math.atan2(sideSpeed, Math.max(0.01, signed));
+            const drift = updateDriftState(brake, gas, steer, speed, signed, grounded, slipAngle, h);
+            const max = GAME.boostTimer>0 ? c.boostSpeed : c.maxSpeed;
+            const yawCap = 2.55/(1+Math.pow(Math.max(0,speed-12)/42,1.6));
+            const angle = Math.min(v.maxSteer, Math.atan(c.wheelbase*yawCap/Math.max(8,speed)));
+            carState.steerAngle += (steer*angle-carState.steerAngle)*(1-Math.exp(-v.steerResponse*h));
+            let force=0, braking=0;
+            if (gas && brake) braking=v.brakeImpulse * (1 - 0.35 * drift);
+            else if (brake && (signed>0.7 || (b.travelSign > 0 && speed > 5))) braking=v.brakeImpulse * (1 - 0.42 * drift);
+            else if (gas && signed< -0.7) braking=v.brakeImpulse;
+            else if (brake) force=-v.mass*v.reverseAcceleration*Math.max(0,1-Math.abs(signed)/c.reverseMaxSpeed);
+            else if (gas || GAME.boostTimer>0) force=v.mass*v.engineAcceleration*(GAME.boostTimer>0?1.5:1)*Math.max(0,1-(Math.max(0,signed)/max)**2);
+            else braking=2.0;
+            for(let i=0;i<4;i++) {
+                b.vehicle.setSteeringValue(i<2?carState.steerAngle:0,i);
+                b.vehicle.applyEngineForce(force/4,i);
+                const brakeBias = THREE.MathUtils.lerp(1, i<2?v.brakeDriftFrontBrake:v.brakeDriftRearBrake, drift);
+                b.vehicle.setBrake(braking*brakeBias,i);
+                const gripScale = THREE.MathUtils.lerp(1, i<2?v.brakeDriftFrontGrip:v.brakeDriftRearGrip, drift);
+                b.vehicle.getWheelInfo(i).set_m_frictionSlip((ice?v.iceGrip:v.grip)*(i<2?1:v.rearGripMultiplier)*gripScale);
+            }
+            b.world.stepSimulation(h,0,h);
+            syncBulletCar();
+            b.contacts = [0,1,2,3].map(bulletWheelContact);
+            carState.isAirborne = b.launchTimer > 0 || !b.contacts.some(Boolean);
+            const launched = tryBulletRampLaunch(prev);
+            limitBulletRampMotion(true);
+            if (!launched) stabilizeBulletYaw(h, ice);
+            const lateral = Math.abs(carState.vel.dot(new THREE.Vector3(Math.cos(carState.yaw),0,-Math.sin(carState.yaw))));
+            const cornerLoad = Math.abs(carState.speed*carState.yawRate);
+            if (carState.isAirborne) {
+                carState.brakeDrift = 0;
+                carState.driftHold = 0;
+                carState.driftDirection = 0;
+            }
+            GAME.isDrifting = !carState.isAirborne && carState.speed>12 &&
+                (lateral>(ice?1.5:2.6) || (drift>0.2 && lateral>0.75));
+            const scraped = !carState.isAirborne && prevVel.length()-carState.speed>3 && !!road && Math.abs(road.lateral)>activeTrackData.roadWidth/2-3;
+            updateTireTrails(!carState.isAirborne && !scraped && b.contacts[2] && b.contacts[3] && (GAME.isDrifting || (Math.abs(steer)>0 && cornerLoad>22)));
+            const next = getClosestTrackFrame(carState.pos);
+            const half = activeTrackData.roadWidth/2;
+            GAME.isOffRoad = !next || carState.pos.y<next.frame.pos.y-2 || next.dist>half+4;
+            GAME.raceTimeMs += h*1000;
+            if (carState.pos.y < -14 || (next && next.dist>180)) { respawnAtLastCheckpoint(); return false; }
+            if (bulletUp.y<0.15 && carState.speed<2) b.stuckTime=(b.stuckTime||0)+h; else b.stuckTime=0;
+            if (b.stuckTime>1.5) { b.stuckTime=0; respawnAtLastCheckpoint(); return false; }
+            return processBulletRaceEvents(h, prev, half, scraped);
+        }
+
+        function renderBulletCar() {
+            const b=bullet;
+            playerCar.group.position.copy(carState.pos);
+            playerCar.group.quaternion.copy(bulletQuat);
+            playerCar.group.updateMatrixWorld(true);
+            const inverse = bulletQuat.clone().invert();
+            for(let i=0;i<4;i++) {
+                b.vehicle.updateWheelTransform(i,false);
+                const tr=b.vehicle.getWheelTransformWS(i), p=tr.getOrigin(), q=tr.getRotation();
+                const w=playerCar.wheels[i];
+                w.position.copy(playerCar.group.worldToLocal(new THREE.Vector3(p.x(),p.y(),p.z())));
+                w.quaternion.copy(inverse).multiply(new THREE.Quaternion(q.x(),q.y(),q.z(),q.w()));
+            }
+        }
+
+        function processBulletRaceEvents(h, prev, half, scraped) {
+            GAME.boostTimer = Math.max(0, GAME.boostTimer - h);
+            activeTrackData.jumps.forEach(j => j.cooldown = Math.max(0, j.cooldown - h));
+            for (const [items, duration, width, height] of [[activeTrackData.boosts, 1.25, half * 0.55, 1.5], [activeTrackData.rings, 1.65, half, 7]]) {
+                for (const item of items) {
+                    item.cooldown = Math.max(0, (item.cooldown || 0) - h);
+                    if (!item.cooldown && crossedGate(prev, carState.pos, item.frame, width, height)) {
+                        GAME.boostTimer = duration;
+                        item.cooldown = 2;
+                        audio.playBoost();
+                    }
+                }
+            }
+            const cp = activeTrackData.checkpoints[GAME.nextCpIdx];
+            if (cp && crossedGate(prev, carState.pos, cp.frame, half)) {
+                cp.passed = true;
+                GAME.lastPassedCpFrameIdx = cp.frameIdx;
+                cp.mesh.material.color.setHex(0x22c55e);
+                GAME.currentSplits.push(GAME.raceTimeMs);
+                const old = GAME.pbData?.splits?.[GAME.nextCpIdx];
+                if (old !== undefined) showSplitDelta(GAME.raceTimeMs - old);
+                GAME.nextCpIdx++;
+                audio.playCheckpoint(old === undefined || GAME.raceTimeMs <= old);
+                showHudToast(`Checkpoint ${GAME.nextCpIdx} / ${activeTrackData.checkpoints.length}`);
+            }
+            GAME.ghostRecordTimer += h;
+            if (GAME.ghostRecordTimer >= 0.05 - 1e-8) {
+                GAME.ghostRecordTimer -= 0.05;
+                GAME.currentGhostFrames.push({t: GAME.raceTimeMs, x: carState.pos.x, y: carState.pos.y, z: carState.pos.z, yaw: carState.yaw, pitch: carState.pitch, roll: carState.roll || 0});
+            }
+            if (GAME.nextCpIdx >= activeTrackData.checkpoints.length && activeTrackData.finishFrame && crossedGate(prev, carState.pos, activeTrackData.finishFrame, half)) triggerFinish();
+            return scraped;
+        }
+
+        function stepVehicle(h) {
+            const c = PHYSICS_CONFIG;
+            const prev = carState.pos.clone();
+            const road = getClosestTrackFrame(prev);
+            if (!road) return false;
+            const steer = Number(GAME.keys.a) - Number(GAME.keys.d);
+            const gas = GAME.keys.w, brake = GAME.keys.s;
+            const grounded = !carState.isAirborne;
+            let leaveTireTrails = false;
+            carState.yawRate = carState.yawRate || 0;
+            carState.pitch = carState.pitch || 0;
+            const ice = grounded && activeTrackData.iceZones.some(z => road.frame.t >= z.start && road.frame.t <= z.end);
+            GAME.isOnIce = ice;
+            const forward = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
+            const right = new THREE.Vector3(Math.cos(carState.yaw), 0, -Math.sin(carState.yaw));
+            let v = carState.vel.dot(forward);
+            let side = carState.vel.dot(right);
+            const speed = carState.vel.length();
+            const drift = updateDriftState(brake, gas, steer, speed, v, grounded,
+                Math.atan2(side, Math.max(0.01, v)), h);
+            const max = GAME.boostTimer > 0 ? c.boostSpeed : c.maxSpeed;
+            const targetSteer = steer * (c.steerHigh + (c.steerLow - c.steerHigh) / (1 + (speed / 24) ** 2));
+            carState.steerAngle += (targetSteer - carState.steerAngle) * (1 - Math.exp(-c.steerResponse * h));
+            if (grounded) {
+                let accel = 0;
+                if (brake && v > 0.2) accel = -c.braking;
+                else if (gas && v < -0.2) accel = c.braking;
+                else if (brake && !gas) accel = -8 * Math.max(0, 1 - Math.abs(v) / c.reverseMaxSpeed);
+                else if (gas || GAME.boostTimer > 0) {
+                    accel = c.acceleration * (GAME.boostTimer > 0 ? 1.7 : 1) * Math.max(0, 1 - (Math.max(0,v) / max) ** 2);
+                }
+                const slopeAlong = road.slope * (forward.x * road.frame.tangent.x + forward.z * road.frame.tangent.z);
+                const resist = c.rollingResistance + c.airDrag * v * v;
+                v += (accel - c.gravity * slopeAlong) * h;
+                v = approach(v, 0, resist * h);
+                if (brake && !gas && carState.vel.dot(forward) > 0.2 && v < 0) v = 0;
+                if (gas && carState.vel.dot(forward) < -0.2 && v > 0) v = 0;
+                if (v > max) v = approach(v, max, 10 * h);
+                v = Math.max(-c.reverseMaxSpeed, v);
+                const steerStrength = Math.min(1, Math.abs(v) / 9);
+                const roadSpeed = Math.hypot(v, side);
+                const highSpeedRatio = Math.max(0, roadSpeed - 12) / 42;
+                const maxYawRate = 2.55 / (1 + Math.pow(highSpeedRatio, 1.6));
+                const targetYaw = steer * Math.sign(v) * steerStrength * maxYawRate * (ice ? 0.74 : 1);
+                carState.yawRate += (targetYaw - carState.yawRate) * (1 - Math.exp(-(ice ? 10 : 26) * h));
+                carState.vel.copy(forward).multiplyScalar(v).addScaledVector(right, side);
+                carState.yaw += carState.yawRate * h;
+                const heading = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
+                const lateralDir = new THREE.Vector3(Math.cos(carState.yaw), 0, -Math.sin(carState.yaw));
+                const longitudinal = carState.vel.dot(heading);
+                const lateral = carState.vel.dot(lateralDir);
+                const grip = (ice ? c.iceGrip : c.grip) * (brake ? 0.96 : 1) * THREE.MathUtils.lerp(1, 0.24, drift);
+                const dampedSide = lateral * Math.exp(-grip * h);
+                const correctedLong = Math.sign(longitudinal) * Math.sqrt(Math.max(0, longitudinal * longitudinal + (lateral * lateral - dampedSide * dampedSide) * THREE.MathUtils.lerp(0.98, 0.58, drift)));
+                carState.vel.copy(heading).multiplyScalar(correctedLong).addScaledVector(lateralDir, dampedSide);
+                side = dampedSide;
+                GAME.isDrifting = speed > 12 && (Math.abs(side) > (ice ? 3.0 : 6.5) || (drift > 0.2 && Math.abs(lateral) > 0.75));
+                const slipThreshold = ice ? 1.2 : 1.7;
+                const cornerLoad = Math.abs(v * carState.yawRate);
+                leaveTireTrails = speed > 16 && (GAME.isDrifting ||
+                    (Math.abs(steer) > 0.1 && (Math.abs(lateral) > slipThreshold ||
+                     cornerLoad > (tireTrailActive ? 24 : 30))));
+                carState.vy = road.slope * (carState.vel.x * road.frame.tangent.x + carState.vel.z * road.frame.tangent.z);
+                carState.pitch = Math.atan(slopeAlong);
+            } else {
+                carState.yawRate = approach(carState.yawRate, steer * 0.70, h * 3.0);
+                carState.yaw += carState.yawRate * h;
+                carState.pitch = approach(carState.pitch, brake ? -0.18 : (gas ? 0.12 : Math.atan2(carState.vy, Math.max(speed, 2)) * 0.55), 0.85 * h);
+                carState.vel.multiplyScalar(Math.exp(-0.012 * h));
+                GAME.isDrifting = false;
+            }
+            const rampZone = rampSafetyAt(carState.pos, carState.vel);
+            if (rampZone && rampZone.along <= rampZone.lip + 2) {
+                const limit = rampSpeedLimit(rampZone.lip - rampZone.along - 2);
+                const roadSpeed = carState.vel.length();
+                if (roadSpeed > limit) carState.vel.multiplyScalar(limit / roadSpeed);
+            }
+            if (rampZone && rampZone.along >= -rampZone.lip - 2)
+                carState.vy = Math.min(carState.vy, BULLET_CONFIG.launchMaxVy);
+            carState.pos.addScaledVector(carState.vel, h);
+            const next = getClosestTrackFrame(carState.pos);
+            if (!next) return false;
+            const half = activeTrackData.roadWidth / 2;
+            const bodyHalf = 1.32 * Math.abs(Math.cos(carState.yaw - Math.atan2(-next.frame.tangent.x, -next.frame.tangent.z))) +
+                2.15 * Math.abs(Math.sin(carState.yaw - Math.atan2(-next.frame.tangent.x, -next.frame.tangent.z)));
+            const wall = half - bodyHalf;
+            const solid = !next.frame.isGap && !next.beyondEnd;
+            let scraped = false;
+            if (solid && Math.abs(next.lateral) > wall && Math.abs(next.lateral) < half + 2 &&
+                carState.pos.y >= next.frame.pos.y - 0.65 && carState.pos.y < next.frame.pos.y + 1.35) {
+                const sign = Math.sign(next.lateral);
+                const normal = next.frame.right.clone().multiplyScalar(sign);
+                const impact = carState.vel.dot(normal);
+                carState.pos.addScaledVector(normal, -(Math.abs(next.lateral) - wall));
+                if (impact > 0) {
+                    carState.vel.addScaledVector(normal, -impact * (1 + c.wallRestitution));
+                    carState.vel.multiplyScalar(Math.max(0.50, 1 - impact * 0.016));
+                    carState.yawRate *= 0.35;
+                    scraped = impact > 2;
+                }
+            }
+            const supported = solid && Math.abs(next.lateral) < half + 0.6;
+            if (grounded) {
+                const launch = road.ramp && (!next.ramp || next.frame.isGap) &&
+                    carState.vel.dot(road.frame.tangent) > 8 && road.ramp.cooldown <= 0;
+                const naturalDrop = next.frame.pos.y < prev.y + carState.vy * h - 0.26;
+                if (launch || !supported || naturalDrop) {
+                    carState.isAirborne = true;
+                    if (launch) {
+                        carState.vy = rampLaunchSpeed(carState.vel.length(), (road.ramp.rise - 0.04) / road.ramp.length, carState.vy);
+                        road.ramp.cooldown = 1;
+                        audio.playBoost();
+                    }
+                    carState.vy -= c.gravity * h;
+                    carState.pos.y = prev.y + carState.vy * h;
+                } else {
+                    carState.pos.y = next.frame.pos.y;
+                }
+            } else {
+                carState.vy -= c.gravity * h;
+                carState.pos.y = prev.y + carState.vy * h;
+                if (supported && carState.vy <= 0 && prev.y >= next.frame.pos.y - 0.18 && carState.pos.y <= next.frame.pos.y) {
+                    const impact = -carState.vy;
+                    carState.pos.y = next.frame.pos.y;
+                    carState.vel.multiplyScalar(Math.max(0.65, 1 - Math.max(0,impact - 8) * 0.012));
+                    carState.vy = 0;
+                    carState.isAirborne = false;
+                    carState.pitch = Math.atan(next.slope);
+                }
+            }
+            carState.speed = carState.vel.length();
+            updateTireTrails(grounded && !scraped && leaveTireTrails);
+            GAME.isOffRoad = carState.pos.y < next.frame.pos.y - 2 || next.dist > half + 4;
+            GAME.raceTimeMs += h * 1000;
+            if (carState.pos.y < -14 || next.dist > 180) {
+                respawnAtLastCheckpoint();
+                return false;
+            }
+            GAME.boostTimer = Math.max(0, GAME.boostTimer - h);
+            activeTrackData.jumps.forEach(j => j.cooldown = Math.max(0, j.cooldown - h));
+            for (const [items, duration, width, height] of [[activeTrackData.boosts, 1.25, half * 0.55, 1.5], [activeTrackData.rings, 1.65, half, 7]]) {
+                for (const item of items) {
+                    item.cooldown = Math.max(0, (item.cooldown || 0) - h);
+                    if (!item.cooldown && crossedGate(prev, carState.pos, item.frame, width, height)) {
+                        GAME.boostTimer = duration;
+                        item.cooldown = 2;
+                        audio.playBoost();
+                    }
+                }
+            }
+            const cp = activeTrackData.checkpoints[GAME.nextCpIdx];
+            if (cp && crossedGate(prev, carState.pos, cp.frame, half)) {
+                cp.passed = true;
+                GAME.lastPassedCpFrameIdx = cp.frameIdx;
+                cp.mesh.material.color.setHex(0x22c55e);
+                GAME.currentSplits.push(GAME.raceTimeMs);
+                const old = GAME.pbData?.splits?.[GAME.nextCpIdx];
+                if (old !== undefined) showSplitDelta(GAME.raceTimeMs - old);
+                GAME.nextCpIdx++;
+                audio.playCheckpoint(old === undefined || GAME.raceTimeMs <= old);
+                showHudToast(`Checkpoint ${GAME.nextCpIdx} / ${activeTrackData.checkpoints.length}`);
+            }
+            GAME.ghostRecordTimer += h;
+            if (GAME.ghostRecordTimer >= 0.05 - 1e-8) {
+                GAME.ghostRecordTimer -= 0.05;
+                GAME.currentGhostFrames.push({t: GAME.raceTimeMs, x: carState.pos.x, y: carState.pos.y, z: carState.pos.z, yaw: carState.yaw, pitch: carState.pitch, roll: carState.isAirborne ? 0 : -(next.frame.bankAngle || 0) * forward.dot(next.frame.tangent)});
+            }
+            if (GAME.nextCpIdx >= activeTrackData.checkpoints.length && activeTrackData.finishFrame && crossedGate(prev, carState.pos, activeTrackData.finishFrame, half)) triggerFinish();
+            return scraped;
+        }
 
         function updatePhysicsAndTriggers(dt) {
+            if (garageOpen) {
+                // Orbit the player's car, framed above the skin panel
+                const a = performance.now() * 0.0004;
+                const p = playerCar.group.position;
+                const r = 11 * Math.max(1, 1.1 / camera.aspect);
+                camera.fov = 50;
+                camera.updateProjectionMatrix();
+                camera.position.set(p.x + Math.cos(a) * r, p.y + r * 0.38, p.z + Math.sin(a) * r);
+                camera.lookAt(p.x, p.y - r * 0.11, p.z);
+                audio.updateEngine(0, false, false);
+                return;
+            }
+
             if (GAME.screen !== 'DRIVE') {
                 const t = performance.now() * 0.00025;
-                camera.position.set(Math.cos(t) * 210, 105, Math.sin(t) * 210);
-                camera.lookAt(0, 10, 0);
+                camera.position.set(Math.cos(t) * 190 + 90, 95, Math.sin(t) * 190 - 150);
+                camera.lookAt(90, 6, -150);
                 audio.updateEngine(0, false, false);
                 return;
             }
@@ -2870,305 +3752,73 @@
                 return;
             }
 
-            GAME.raceTimeMs += dt * 1000;
-            if (GAME.boostTimer > 0) GAME.boostTimer -= dt;
-            if (scrapeSoundCooldown > 0) scrapeSoundCooldown -= dt;
-
-            const subSteps = 4;
-            const subDt = dt / subSteps;
-
-            const throttle = GAME.keys.w ? 1 : 0;
-            const brake = GAME.keys.s ? 1 : 0;
-            const steerInput = (GAME.keys.a ? 1 : 0) - (GAME.keys.d ? 1 : 0);
+            physicsAccumulator += dt;
             let scrapedWallThisFrame = false;
-            let activeRoadFrame = activeTrackData.frames[0];
-
-            for (let s = 0; s < subSteps; s++) {
-                const forward = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
-                const right = new THREE.Vector3(Math.cos(carState.yaw), 0, -Math.sin(carState.yaw));
-
-                let forwardSpeed = carState.vel.dot(forward);
-                let lateralSpeed = carState.vel.dot(right);
-
-                const effectiveMaxSpeed = GAME.boostTimer > 0
-                    ? PHYSICS_CONFIG.maxSpeed * 1.28
-                    : PHYSICS_CONFIG.maxSpeed;
-
-                if (throttle > 0) {
-                    const accelMult = GAME.boostTimer > 0 ? 1.55 : 1.0;
-                    forwardSpeed += PHYSICS_CONFIG.acceleration * accelMult * subDt;
-                } else if (brake > 0) {
-                    if (forwardSpeed > 1) {
-                        forwardSpeed -= PHYSICS_CONFIG.braking * subDt;
-                    } else {
-                        forwardSpeed -= PHYSICS_CONFIG.acceleration * 0.65 * subDt;
-                    }
-                } else {
-                    forwardSpeed *= Math.pow(PHYSICS_CONFIG.coastFriction, subDt * 60);
-                }
-
-                forwardSpeed = THREE.MathUtils.clamp(forwardSpeed, -PHYSICS_CONFIG.reverseMaxSpeed, effectiveMaxSpeed);
-
-                const { frame: curFrame } = getClosestTrackFrame(carState.pos);
-                activeRoadFrame = curFrame;
-                const onIce = activeTrackData.iceZones.some(iz => curFrame.t >= iz.start && curFrame.t <= iz.end);
-                GAME.isOnIce = onIce;
-
-                const driftRequested = (GAME.keys.space || GAME.keys.s || onIce) &&
-                    Math.abs(forwardSpeed) > 12 && Math.abs(steerInput) > 0.05;
-                GAME.isDrifting = driftRequested;
-
-                const speedNorm = Math.min(Math.abs(forwardSpeed) / PHYSICS_CONFIG.maxSpeed, 1);
-                const latGrip = onIce
-                    ? 0.985
-                    : (GAME.isDrifting ? 0.975 : PHYSICS_CONFIG.gripLateral);
-                lateralSpeed *= Math.pow(latGrip, subDt * 60);
-
-                if (GAME.isDrifting) {
-                    const driftKick = (25 + speedNorm * 34) * steerInput * subDt;
-                    lateralSpeed += driftKick;
-                    lateralSpeed = THREE.MathUtils.clamp(
-                        lateralSpeed,
-                        -Math.abs(forwardSpeed) * 0.72,
-                        Math.abs(forwardSpeed) * 0.72
-                    );
-
-                    if ((GAME.keys.space || GAME.keys.s) && !onIce) {
-                        forwardSpeed *= Math.pow(0.975, subDt);
-                    }
-                }
-
-                const steerFactor = THREE.MathUtils.lerp(1.0, PHYSICS_CONFIG.highSpeedSteerFloor, speedNorm);
-                const activeTurnRate = GAME.isDrifting
-                    ? PHYSICS_CONFIG.turnRate * PHYSICS_CONFIG.driftTurnMult
-                    : PHYSICS_CONFIG.turnRate;
-
-                if (Math.abs(forwardSpeed) > 0.8) {
-                    const revDir = forwardSpeed >= 0 ? 1 : -1;
-                    carState.yaw += steerInput * activeTurnRate * steerFactor * revDir * subDt;
-                }
-
-                carState.vel.copy(forward).multiplyScalar(forwardSpeed).addScaledVector(right, lateralSpeed);
-                carState.pos.addScaledVector(carState.vel, subDt);
-
-                const { frame, dist } = getClosestTrackFrame(carState.pos);
-                activeRoadFrame = frame;
-                const halfRoad = activeTrackData.roadWidth * 0.5 - 1.38;
-
-                const toCar = carState.pos.clone().sub(frame.pos);
-                const lateralOffset = toCar.dot(frame.right);
-                // Compute exact surface height including corner banking tilt!
-                const bankedSurfaceY = frame.pos.y + lateralOffset * Math.sin(frame.bankAngle);
-
-                if (!carState.isAirborne && frame.isGap) {
-                    carState.isAirborne = true;
-                    carState.vy = 0;
-                }
-
-                if (carState.isAirborne) {
-                    carState.vy -= 36 * subDt;
-                    carState.pos.y += carState.vy * subDt;
-                    if (!frame.isGap && carState.pos.y <= bankedSurfaceY && carState.vy <= 0) {
-                        carState.pos.y = bankedSurfaceY;
-                        carState.vy = 0;
-                        carState.isAirborne = false;
-                    }
-                } else {
-                    carState.pos.y = THREE.MathUtils.lerp(carState.pos.y, bankedSurfaceY, 0.42);
-                }
-
-                if (!frame.isGap && Math.abs(lateralOffset) > halfRoad && dist < activeTrackData.roadWidth * 1.4) {
-                    const sign = Math.sign(lateralOffset);
-                    carState.pos.addScaledVector(frame.right, -(lateralOffset - sign * halfRoad));
-
-                    const outwardVel = carState.vel.dot(frame.right) * sign;
-                    if (outwardVel > 0) {
-                        carState.vel.addScaledVector(frame.right, -outwardVel * sign);
-                        if (outwardVel > 4) scrapedWallThisFrame = true;
-                    }
-                    carState.vel.multiplyScalar(PHYSICS_CONFIG.railFriction);
-                }
-
-                if (dist > activeTrackData.roadWidth * 1.65 || carState.pos.y < frame.pos.y - 11) {
-                    GAME.isOffRoad = true;
-                    let safeFrame = frame;
-                    if (safeFrame.isGap) {
-                        const curIdx = activeTrackData.frames.indexOf(frame);
-                        for (let back = curIdx; back >= 0; back--) {
-                            if (!activeTrackData.frames[back].isGap) {
-                                safeFrame = activeTrackData.frames[back];
-                                break;
-                            }
-                        }
-                    }
-                    carState.pos.copy(safeFrame.pos);
-                    carState.vy = 0;
-                    carState.isAirborne = false;
-                    carState.vel.multiplyScalar(0.45);
-                    carState.yaw = Math.atan2(-safeFrame.tangent.x, -safeFrame.tangent.z);
-                } else {
-                    GAME.isOffRoad = false;
-                }
+            while (physicsAccumulator + 1e-9 >= PHYSICS_CONFIG.step && GAME.screen === 'DRIVE' && GAME.countdownTimer <= 0) {
+                physicsAccumulator -= PHYSICS_CONFIG.step;
+                scrapedWallThisFrame = (bullet ? stepBulletVehicle(PHYSICS_CONFIG.step) : stepVehicle(PHYSICS_CONFIG.step)) || scrapedWallThisFrame;
             }
-
-            carState.speed = carState.vel.length();
-
+            if (GAME.screen !== 'DRIVE' || GAME.countdownTimer > 0) return;
+            if (scrapeSoundCooldown > 0) scrapeSoundCooldown -= dt;
+            const steerInput = Number(GAME.keys.a) - Number(GAME.keys.d);
+            if (bullet) {
+                renderBulletCar();
+            } else {
             playerCar.group.position.copy(carState.pos);
             playerCar.group.rotation.order = 'YXZ';
             playerCar.group.rotation.y = carState.yaw;
-
-            // Project 3D road slope along the car's actual heading so pitch matches inclines/declines cleanly
-            const carForwardHoriz = new THREE.Vector3(-Math.sin(carState.yaw), 0, -Math.cos(carState.yaw));
-            const frameForwardHoriz = new THREE.Vector3(activeRoadFrame.tangent.x, 0, activeRoadFrame.tangent.z).normalize();
-            const headingDot = carForwardHoriz.dot(frameForwardHoriz);
-            const effectiveSlopeY = activeRoadFrame.tangent.y * headingDot;
-            const roadPitch = Math.asin(THREE.MathUtils.clamp(effectiveSlopeY, -0.45, 0.45));
-
-            const targetPitch = carState.isAirborne
-                ? THREE.MathUtils.clamp(carState.vy * 0.025, -0.35, 0.38)
-                : roadPitch;
-            playerCar.group.rotation.x = THREE.MathUtils.lerp(playerCar.group.rotation.x, targetPitch, 0.28);
-
-            // Combine corner banking angle with body roll
-            const dynamicBodyRoll = -steerInput * (carState.speed / PHYSICS_CONFIG.maxSpeed) * (GAME.isDrifting ? 0.12 : 0.06);
-            const effectiveBank = activeRoadFrame.bankAngle * headingDot;
-            const targetRoll = (carState.isAirborne ? 0 : -effectiveBank) + dynamicBodyRoll;
-            playerCar.group.rotation.z = THREE.MathUtils.lerp(playerCar.group.rotation.z, targetRoll, 0.28);
-
+            playerCar.group.rotation.x = THREE.MathUtils.lerp(playerCar.group.rotation.x, carState.pitch, 1 - Math.exp(-14 * dt));
+            const renderRoad = getClosestTrackFrame(carState.pos);
+            const heading = renderRoad ? -Math.sin(carState.yaw) * renderRoad.frame.tangent.x - Math.cos(carState.yaw) * renderRoad.frame.tangent.z : 0;
+            const effectiveBank = carState.isAirborne ? 0 : (renderRoad?.frame.bankAngle || 0) * heading;
+            const targetRoll = -effectiveBank - steerInput * Math.min(1, carState.speed / 45) * (GAME.isDrifting ? 0.055 : 0.025);
+            playerCar.group.rotation.z = THREE.MathUtils.lerp(playerCar.group.rotation.z, targetRoll, 1 - Math.exp(-10 * dt));
+            const signedSpeed = -carState.vel.x * Math.sin(carState.yaw) - carState.vel.z * Math.cos(carState.yaw);
             playerCar.wheels.forEach((w, idx) => {
-                w.rotation.x -= carState.speed * dt * 1.4;
-                if (idx < 2) w.rotation.y = steerInput * 0.38;
+                w.rotation.x -= signedSpeed * dt / PHYSICS_CONFIG.wheelRadius;
+                if (idx < 2) w.rotation.y = carState.steerAngle;
             });
+            playerCar.group.updateMatrixWorld(true);
+            }
 
             if (playerCar.thrusterMesh) {
                 playerCar.thrusterMesh.visible = GAME.boostTimer > 0 || GAME.isDrifting;
                 playerCar.thrusterMesh.material.color.setHex(GAME.boostTimer > 0 ? 0x38bdf8 : 0xf59e0b);
             }
 
-            // Drift Smoke & Tire Skid Marks (aligned cleanly to road pitch & banking)
-            if (GAME.isDrifting && !carState.isAirborne) {
-                const rearL = new THREE.Vector3(-1.05, 0.04, 1.35).applyMatrix4(playerCar.group.matrixWorld);
-                const rearR = new THREE.Vector3(1.05, 0.04, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+            if (GAME.isDrifting) {
+                const rearL = new THREE.Vector3(-1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
+                const rearR = new THREE.Vector3(1.05, 0.05, 1.35).applyMatrix4(playerCar.group.matrixWorld);
 
                 skidTimer += dt;
-                if (skidTimer >= 0.025) {
-                    skidTimer = 0;
-                    placeSkidMark(rearL, carState.yaw, roadPitch, effectiveBank);
-                    placeSkidMark(rearR, carState.yaw, roadPitch, effectiveBank);
-                }
 
                 if (Math.random() < 0.75) {
-                    const smokeColor = GAME.isOnIce ? 0xe0f2fe : 0xf8fafc;
-                    spawnParticle(rearL, smokeColor, 1.4, 0.6);
-                    spawnParticle(rearR, smokeColor, 1.4, 0.6);
+                    spawnParticle(rearL, 0xf8fafc, 1.4, 0.6);
+                    spawnParticle(rearR, 0xf8fafc, 1.4, 0.6);
                 }
             }
-            // Ghost Recording & Playback (includes full 3D pitch & roll alignment)
-            GAME.ghostRecordTimer += dt;
-            if (GAME.ghostRecordTimer >= 0.05) {
-                GAME.ghostRecordTimer = 0;
-                GAME.currentGhostFrames.push({
-                    t: GAME.raceTimeMs,
-                    x: carState.pos.x,
-                    y: carState.pos.y,
-                    z: carState.pos.z,
-                    yaw: carState.yaw,
-                    pitch: playerCar.group.rotation.x,
-                    roll: playerCar.group.rotation.z
-                });
-            }
 
-            if (ghostCar.group.visible && GAME.pbData && GAME.pbData.ghost) {
-                const gFrames = GAME.pbData.ghost;
-                const gIdx = Math.min(Math.floor(GAME.raceTimeMs / 50), gFrames.length - 1);
-                if (gFrames[gIdx]) {
-                    ghostCar.group.position.set(gFrames[gIdx].x, gFrames[gIdx].y, gFrames[gIdx].z);
-                    ghostCar.group.rotation.order = 'YXZ';
-                    ghostCar.group.rotation.y = gFrames[gIdx].yaw;
-                    ghostCar.group.rotation.x = gFrames[gIdx].pitch || 0;
-                    ghostCar.group.rotation.z = gFrames[gIdx].roll || 0;
+            if (scrapedWallThisFrame && carState.speed > 15) {
+                spawnParticle(carState.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xfacc15, 2.5, 0.35);
+                if (scrapeSoundCooldown <= 0) {
+                    audio.playScrape();
+                    scrapeSoundCooldown = 0.12;
                 }
             }
 
             updateParticles(dt);
 
-            // Boost Pads & Overhead Boost Rings
-            activeTrackData.boosts.forEach(b => {
-                if (carState.pos.distanceTo(b.frame.pos) < 5.8) {
-                    if (GAME.boostTimer <= 0.2) audio.playBoost();
-                    GAME.boostTimer = 1.25;
-                }
-            });
-
-            activeTrackData.rings.forEach(r => {
-                if (carState.pos.distanceTo(r.frame.pos) < activeTrackData.roadWidth * 0.65) {
-                    if (GAME.boostTimer <= 0.3) audio.playBoost();
-                    GAME.boostTimer = 1.65;
-                }
-            });
-
-            // Jump Ramps
-            activeTrackData.jumps.forEach(j => {
-                if (j.cooldown > 0) j.cooldown -= dt;
-                if (!carState.isAirborne && j.cooldown <= 0 && carState.speed > 24 && carState.pos.distanceTo(j.frame.pos) < 7.2) {
-                    carState.isAirborne = true;
-                    carState.vy = j.launchVy * Math.max(0.88, Math.min(carState.speed / 55, 1.32));
-                    j.cooldown = 1.0;
-                    audio.playBoost();
-                }
-            });
-
-            // Ordered Checkpoints & Split Deltas (Cut-Proofing)
-            if (GAME.nextCpIdx < activeTrackData.checkpoints.length) {
-                const cp = activeTrackData.checkpoints[GAME.nextCpIdx];
-                if (carState.pos.distanceTo(cp.frame.pos) < activeTrackData.roadWidth * 0.78) {
-                    cp.passed = true;
-                    cp.mesh.material.color.setHex(0x22c55e);
-                    GAME.lastPassedCpFrameIdx = cp.frameIdx;
-
-                    const splitTime = GAME.raceTimeMs;
-                    GAME.currentSplits.push(splitTime);
-
-                    let isAhead = true;
-                    if (GAME.pbData && GAME.pbData.splits && GAME.pbData.splits[GAME.nextCpIdx] !== undefined) {
-                        const delta = splitTime - GAME.pbData.splits[GAME.nextCpIdx];
-                        isAhead = delta <= 0;
-                        showSplitDelta(delta);
-                    }
-
-                    GAME.nextCpIdx++;
-                    audio.playCheckpoint(isAhead);
-                    showHudToast(`Checkpoint ${GAME.nextCpIdx} / ${activeTrackData.checkpoints.length}`);
-                }
-            }
-
-            // Finish Line (only triggers after all checkpoints are cleared)
-            if (GAME.nextCpIdx >= activeTrackData.checkpoints.length && activeTrackData.finishFrame) {
-                if (carState.pos.distanceTo(activeTrackData.finishFrame.pos) < activeTrackData.roadWidth * 0.78) {
-                    triggerFinish();
-                }
-            }
-
-            // Ghost Recording & Playback
-            GAME.ghostRecordTimer += dt;
-            if (GAME.ghostRecordTimer >= 0.05) {
-                GAME.ghostRecordTimer = 0;
-                GAME.currentGhostFrames.push({
-                    t: GAME.raceTimeMs,
-                    x: carState.pos.x,
-                    y: carState.pos.y,
-                    z: carState.pos.z,
-                    yaw: carState.yaw
-                });
-            }
-
-            if (ghostCar.group.visible && GAME.pbData && GAME.pbData.ghost) {
-                const gFrames = GAME.pbData.ghost;
-                const gIdx = Math.min(Math.floor(GAME.raceTimeMs / 50), gFrames.length - 1);
-                if (gFrames[gIdx]) {
-                    ghostCar.group.position.set(gFrames[gIdx].x, gFrames[gIdx].y, gFrames[gIdx].z);
-                    ghostCar.group.rotation.y = gFrames[gIdx].yaw;
-                }
+            if (ghostCar.group.visible && GAME.pbData?.ghost?.length) {
+                const frames = GAME.pbData.ghost;
+                const i = Math.min(Math.max(0, Math.floor(GAME.raceTimeMs / 50)), frames.length - 1);
+                const a = frames[i], b = frames[Math.min(i + 1, frames.length - 1)];
+                const u = THREE.MathUtils.clamp((GAME.raceTimeMs - a.t) / Math.max(1, b.t - a.t), 0, 1);
+                ghostCar.group.position.set(THREE.MathUtils.lerp(a.x,b.x,u), THREE.MathUtils.lerp(a.y,b.y,u), THREE.MathUtils.lerp(a.z,b.z,u));
+                const angle = Math.atan2(Math.sin(b.yaw-a.yaw), Math.cos(b.yaw-a.yaw));
+                ghostCar.group.rotation.order = 'YXZ';
+                ghostCar.group.rotation.y = a.yaw + angle * u;
+                ghostCar.group.rotation.x = THREE.MathUtils.lerp(a.pitch || 0, b.pitch || 0, u);
+                ghostCar.group.rotation.z = THREE.MathUtils.lerp(a.roll || 0, b.roll || 0, u);
             }
 
             audio.updateEngine(carState.speed / PHYSICS_CONFIG.maxSpeed, GAME.isDrifting, true);
@@ -3179,19 +3829,28 @@
 
         function updateCamera(dt) {
             const camCfg = CAMERA_MODES[GAME.cameraMode];
+            let targetOffset = 0;
+            if (!carState.isAirborne && carState.speed > 10 && (GAME.isDrifting || carState.brakeDrift > 0.1)) {
+                const travelYaw = Math.atan2(-carState.vel.x, -carState.vel.z);
+                const delta = Math.atan2(Math.sin(travelYaw - carState.yaw), Math.cos(travelYaw - carState.yaw));
+                if (Math.abs(delta) < 1.35) targetOffset = THREE.MathUtils.clamp(delta, -0.95, 0.95) * 0.85;
+            }
+            carState.driftCameraOffset = THREE.MathUtils.lerp(carState.driftCameraOffset || 0, targetOffset,
+                1 - Math.exp(-5.5 * dt));
+            const viewYaw = carState.yaw + carState.driftCameraOffset;
             const backOffset = new THREE.Vector3(
-                Math.sin(carState.yaw) * camCfg.dist,
+                Math.sin(viewYaw) * camCfg.dist,
                 camCfg.height,
-                Math.cos(carState.yaw) * camCfg.dist
+                Math.cos(viewYaw) * camCfg.dist
             );
 
             const targetCamPos = carState.pos.clone().add(backOffset);
-            camera.position.lerp(targetCamPos, Math.min(1, dt * 12));
+            camera.position.lerp(targetCamPos, 1 - Math.exp(-21 * dt));
 
             const lookTarget = carState.pos.clone().add(new THREE.Vector3(
-                -Math.sin(carState.yaw) * camCfg.lookAhead,
+                -Math.sin(viewYaw) * camCfg.lookAhead,
                 1.6,
-                -Math.cos(carState.yaw) * camCfg.lookAhead
+                -Math.cos(viewYaw) * camCfg.lookAhead
             ));
             camera.lookAt(lookTarget);
 
@@ -3209,7 +3868,7 @@
                 ? `PB: ${formatTimeMs(GAME.pbData.time)}`
                 : 'PB: --:--.---';
 
-            document.getElementById('hud-speed').textContent = Math.round(carState.speed * 2.85);
+            document.getElementById('hud-speed').textContent = Math.round(carState.speed * 3.6);
 
             document.getElementById('hud-ice-badge').classList.toggle('hidden', !GAME.isOnIce);
             document.getElementById('hud-boost-badge').classList.toggle('hidden', GAME.boostTimer <= 0);
@@ -3228,6 +3887,7 @@
          * 10. KEYBOARD, TOUCH & BUTTON EVENT LISTENERS
          * ============================================================================
          */
+        window.addEventListener('blur', () => Object.keys(GAME.keys).forEach(k => GAME.keys[k] = false));
         window.addEventListener('keydown', (e) => {
             if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
             const code = e.code;
@@ -3235,7 +3895,6 @@
             if (code === 'KeyS' || code === 'ArrowDown') GAME.keys.s = true;
             if (code === 'KeyA' || code === 'ArrowLeft') GAME.keys.a = true;
             if (code === 'KeyD' || code === 'ArrowRight') GAME.keys.d = true;
-            if (code === 'Space') GAME.keys.space = true;
             if (code === 'Backspace' && GAME.screen === 'DRIVE') {
                 e.preventDefault();
                 respawnAtLastCheckpoint();
@@ -3255,10 +3914,8 @@
             if (code === 'KeyS' || code === 'ArrowDown') GAME.keys.s = false;
             if (code === 'KeyA' || code === 'ArrowLeft') GAME.keys.a = false;
             if (code === 'KeyD' || code === 'ArrowRight') GAME.keys.d = false;
-            if (code === 'Space') GAME.keys.space = false;
         });
 
-        // Mobile Touch Controls Binding
         function bindTouchPedal(btnId, keyName) {
             const el = document.getElementById(btnId);
             if (!el) return;
@@ -3285,7 +3942,6 @@
         bindTouchPedal('touch-right', 'd');
         bindTouchPedal('touch-gas', 'w');
         bindTouchPedal('touch-brake', 's');
-        bindTouchPedal('touch-drift', 'space');
 
         document.getElementById('btn-hud-cam').addEventListener('click', cycleCameraMode);
         document.getElementById('btn-hud-cp-respawn').addEventListener('click', respawnAtLastCheckpoint);
@@ -3353,9 +4009,42 @@
             renderer.render(scene, camera);
         }
 
-        window.onload = function () {
-            selectTrack(0);
+        function loadBulletModule() {
+            const base = 'https://cdn.jsdelivr.net/npm/three@0.152.2/examples/jsm/libs/';
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = base + 'ammo.wasm.js';
+                script.onload = () => {
+                    try {
+                        if (typeof window.Ammo !== 'function') throw new Error('Ammo factory unavailable');
+                        Promise.resolve(window.Ammo({locateFile: file => base + file})).then(resolve, reject);
+                    } catch (err) { reject(err); }
+                };
+                script.onerror = () => reject(new Error('Ammo CDN unavailable'));
+                document.head.appendChild(script);
+            });
+        }
+        window.onload = async function () {
+            const status = document.createElement('div');
+            status.style.cssText = 'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:50;background:#0f172a;color:#fff;padding:8px 12px;border-radius:8px;font:600 12px Inter,sans-serif;pointer-events:none;max-width:90vw;text-align:center';
+            status.textContent = 'Loading V10 Bullet physics…';
+            document.body.appendChild(status);
+            let timeout;
+            try {
+                const A = await Promise.race([loadBulletModule(), new Promise((_,reject) => {timeout=setTimeout(()=>reject(new Error('Physics load timed out')),15000);})]);
+                initBullet(A);
+                selectTrack(0);
+                status.textContent = 'V10 • Bullet physics active';
+                setTimeout(()=>status.remove(),3500);
+            } catch (err) {
+                bullet = null;
+                console.error('Bullet initialization failed:',err);
+                status.textContent = 'Bullet unavailable — using arcade fallback. Reload with an internet connection.';
+                status.style.background = '#9a3412';
+            } finally { clearTimeout(timeout); }
+            if (!bullet) selectTrack(0);
             setActiveScreen('MENU');
+            clock.getDelta();
             animate();
         };
     </script>
