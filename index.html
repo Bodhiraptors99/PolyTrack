@@ -7,6 +7,7 @@
     <!-- V7: Bullet/Ammo vehicle physics; V6 fallback if CDN unavailable. -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,500;0,600;0,700;0,800;0,900;1,800;1,900&display=swap" rel="stylesheet">
     <style>
         * {
@@ -180,6 +181,7 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-online-race" class="poly-btn bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold uppercase tracking-wider px-3.5 py-2.5 rounded-xl border border-emerald-300/30 shadow-lg">🌐 Online Race</button>
                     <button id="btn-code-inspector" class="poly-btn bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-2.5 rounded-xl">Track Code Inspector</button>
                     <button id="btn-open-editor" class="poly-btn bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold uppercase tracking-wider px-3.5 py-2.5 rounded-xl border border-sky-300/30 shadow-lg">
                         🛠️ Track Builder
@@ -211,6 +213,31 @@
             <div id="menu-track-list" class="grid grid-cols-1 gap-3 overflow-y-auto pr-1 flex-1">
                 <!-- Populated dynamically -->
             </div>
+        </div>
+    </div>
+
+    <div id="online-modal" style="display:none" class="fixed inset-0 z-[60] items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-xl rounded-3xl p-5 sm:p-7 flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+                <div><h2 class="text-white font-black italic text-2xl">PUBLIC <span class="text-emerald-400">RACES</span></h2><p class="text-slate-400 text-xs">Join a lobby and race other players live.</p></div>
+                <button id="online-close" class="poly-btn bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs px-3 py-2 rounded-xl">✕ Close</button>
+            </div>
+            <div id="online-setup" class="grid grid-cols-1 sm:grid-cols-2 gap-3 py-4">
+                <label class="text-xs text-slate-300 font-bold sm:col-span-2">Your race name<input id="online-name" maxlength="16" autocomplete="nickname" placeholder="Racer name" class="mt-1 w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2.5 text-white"></label>
+                <button id="online-connect" class="poly-btn sm:col-span-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 py-3 font-black text-slate-950">Find public lobbies</button>
+            </div>
+            <div id="online-lobby-tools" style="display:none" class="flex flex-wrap items-end gap-2 py-3 border-b border-white/10">
+                <label class="flex-1 min-w-[180px] text-[11px] uppercase tracking-wider text-slate-400 font-bold">Race track<select id="online-track" class="mt-1 w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2.5 text-white normal-case"></select></label>
+                <button id="online-refresh" class="poly-btn rounded-xl bg-slate-700 hover:bg-slate-600 px-3 py-2.5 text-sm font-bold text-white">↻ Refresh</button>
+                <button id="online-create" class="poly-btn rounded-xl bg-orange-500 hover:bg-orange-400 px-4 py-2.5 text-sm font-black text-white">＋ Create lobby</button>
+            </div>
+            <div id="online-room" style="display:none" class="py-3">
+                <div class="flex items-center justify-between gap-2"><div><div id="online-room-title" class="text-white font-black text-lg"></div><div id="online-room-players" class="text-slate-400 text-xs"></div></div><button id="online-leave" class="poly-btn bg-slate-800 hover:bg-slate-700 text-white px-3 py-2 rounded-lg text-xs font-bold">Leave lobby</button></div>
+                <div id="online-room-roster" class="flex flex-wrap gap-2 mt-3"></div>
+                <button id="online-start" style="display:none" class="poly-btn w-full mt-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3 rounded-xl">🏁 Start race</button>
+            </div>
+            <div id="online-status" class="text-slate-300 text-xs py-2" role="status">Enter a name to look for public lobbies. The host keeps the lobby open from their game page.</div>
+            <div id="online-lobbies" class="flex-1 overflow-y-auto space-y-2 min-h-20"></div>
         </div>
     </div>
 
@@ -8260,6 +8287,7 @@ const SUMMER1_MODELS = {
 
             const trackObj = ALL_TRACKS[GAME.currentTrackIdx];
             const finalTime = GAME.raceTimeMs;
+            if (online.room && online.started) sendOnlineFinish(finalTime);
             const prevPB = GAME.pbData ? GAME.pbData.time : Infinity;
             const isNewPB = finalTime < prevPB;
 
@@ -10178,7 +10206,45 @@ function makeReferencePhysics(m, models, carVertices) {
             if (audio.enabled) audio.playClick();
         });
 
-        window.addEventListener('resize', () => {
+        // Browser hosted rooms use PeerJS signaling and direct WebRTC data channels.
+        const online={peer:null,discoveryPeer:null,hostConn:null,name:'',room:null,isHost:false,started:false,remotes:new Map(),players:new Map(),conns:new Map(),youId:null,scanId:0,lastStateAt:0};
+        const onlineModal=document.getElementById('online-modal'),onlineStatus=document.getElementById('online-status');
+        const onlineSetup=document.getElementById('online-setup'),onlineTools=document.getElementById('online-lobby-tools');
+        const onlineNameInput=document.getElementById('online-name');
+        onlineNameInput.value=localStorage.getItem('polytrack-player-name')||'';
+        const ONLINE_ROOM_SLOTS=12,ONLINE_MAX_PLAYERS=8;
+        const ONLINE_ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.relay.metered.ca:80'}]};
+        const publicPeerId=n=>'polytrack-public-'+n;
+        const cleanRaceName=v=>String(v||'').trim().replace(/[^\p{L}\p{N} _-]/gu,'').slice(0,16);
+        const setOnlineStatus=text=>{onlineStatus.textContent=text;};
+        const makePeer=id=>new Peer(id||undefined,{config:ONLINE_ICE});
+        function openOnline(){onlineModal.style.display='flex';onlineTools.style.display=online.discoveryPeer?'flex':'none';}
+        function showRemoteName(name){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');x.fillStyle='rgba(2,6,23,.85)';x.beginPath();x.roundRect(4,4,248,56,18);x.fill();x.font='bold 28px Inter, sans-serif';x.textAlign='center';x.fillStyle='white';x.fillText(name.slice(0,16),128,42);const texture=new THREE.CanvasTexture(c);const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));sprite.position.set(0,3.2,0);sprite.scale.set(3.4,.85,1);return sprite;}
+        function ensureRemote(id,name){let r=online.remotes.get(id);if(!r){const car=buildCarMesh(true);car.group.visible=true;car.group.add(showRemoteName(name||'Racer'));r={car,target:null};online.remotes.set(id,r);}return r;}
+        function removeRemote(id){const r=online.remotes.get(id);if(!r)return;scene.remove(r.car.group);r.car.group.traverse(o=>{if(o.isSprite){o.material.map?.dispose();o.material.dispose();}});online.remotes.delete(id);}
+        function updateOnlineRoom(room,you){online.room=room;online.youId=you;online.isHost=you===room.hostId;online.players=new Map(room.players.map(p=>[p.id,p.name]));document.getElementById('online-room').style.display='block';document.getElementById('online-room-title').textContent='Public lobby '+room.id+' · '+(ALL_TRACKS.find(t=>t.id===room.trackId)?.name||'Race');document.getElementById('online-room-players').textContent=room.players.length+' / '+ONLINE_MAX_PLAYERS+' racers';const roster=document.getElementById('online-room-roster');roster.replaceChildren();room.players.forEach(p=>{const tag=document.createElement('span');tag.className='rounded-full bg-slate-800 px-3 py-1 text-xs font-bold text-white';tag.textContent=p.name+(p.id===room.hostId?' 👑':'');roster.appendChild(tag);});document.getElementById('online-start').style.display=online.isHost?'block':'none';onlineTools.style.display='none';document.getElementById('online-lobbies').replaceChildren();setOnlineStatus(online.isHost?'You are hosting. Keep this page open while others join.':'Waiting for the host to start the race.');}
+        function renderOnlineLobbies(lobbies){const list=document.getElementById('online-lobbies');list.replaceChildren();if(!lobbies.length){const empty=document.createElement('div');empty.className='text-slate-500 text-sm py-4 text-center';empty.textContent='No public lobbies found. Host one and keep this page open!';list.appendChild(empty);return;}lobbies.forEach(l=>{const row=document.createElement('div');row.className='flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3';const info=document.createElement('div');info.className='min-w-0';const title=document.createElement('div');title.className='text-white font-bold';title.textContent=ALL_TRACKS.find(t=>t.id===l.trackId)?.name||'Race lobby';const details=document.createElement('div');details.className='text-slate-400 text-xs';details.textContent=l.players.length+' / '+ONLINE_MAX_PLAYERS+' racers · '+l.players.map(p=>p.name).join(', ');info.append(title,details);const join=document.createElement('button');join.className='poly-btn rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-2 text-xs font-black text-white';join.textContent='Join';join.disabled=l.players.length>=ONLINE_MAX_PLAYERS;join.onclick=()=>joinOnlineRoom(l);row.append(info,join);list.appendChild(row);});}
+        function roomInfo(){return{type:'info',room:{id:online.room.id,peerId:online.room.peerId,trackId:online.room.trackId,hostId:online.room.hostId,started:online.room.started,players:online.room.players}};}
+        function hostBroadcastRoom(){if(!online.room)return;updateOnlineRoom(online.room,online.peer.id);for(const [id,c] of online.conns){try{c.send({type:'room',room:online.room,you:id});}catch(e){}}}
+        function hostMessage(c,m){if(m.type==='peek'){if(online.room)c.send(roomInfo());return;}if(m.type==='join'){if(!online.room||online.room.started){c.send({type:'error',message:'That race has already started.'});c.close();return;}const name=cleanRaceName(m.name);if(!name){c.send({type:'error',message:'Choose a race name first.'});c.close();return;}if(online.room.players.length>=ONLINE_MAX_PLAYERS){c.send({type:'error',message:'That lobby is full.'});c.close();return;}if(online.room.players.some(p=>p.name.toLowerCase()===name.toLowerCase())){c.send({type:'error',message:'That name is already in this lobby.'});c.close();return;}online.players.set(c.peer,name);online.conns.set(c.peer,c);online.room.players.push({id:c.peer,name});c.send({type:'joined',room:online.room,you:c.peer});hostBroadcastRoom();return;}if(!online.players.has(c.peer))return;if(m.type==='state'&&online.started){const st=m.state;if(!st||!['x','y','z','qx','qy','qz','qw'].every(k=>Number.isFinite(st[k])))return;ensureRemote(c.peer,online.players.get(c.peer)).target=st;for(const [id,peer] of online.conns)if(id!==c.peer)try{peer.send({type:'playerState',id:c.peer,name:online.players.get(c.peer),state:st});}catch(e){}return;}if(m.type==='finish'){const result={type:'finish',name:online.players.get(c.peer),time:m.time};if(GAME.screen==='DRIVE')showHudToast(result.name+' finished!');for(const [id,peer] of online.conns)if(id!==c.peer)try{peer.send(result);}catch(e){}}}
+        function hostPublicRoom(slot){if(slot>ONLINE_ROOM_SLOTS){setOnlineStatus('All public room slots are in use. Try again later.');return;}if(online.discoveryPeer){online.discoveryPeer.destroy();online.discoveryPeer=null;}setOnlineStatus('Opening public lobby '+slot+'…');let peer;try{peer=makePeer(publicPeerId(slot));}catch(e){setOnlineStatus('PeerJS could not start. Check your connection and reload.');return;}online.peer=peer;online.isHost=true;online.conns=new Map();peer.on('connection',c=>{c.on('data',m=>hostMessage(c,m));c.on('close',()=>{if(online.players.has(c.peer)){online.players.delete(c.peer);online.conns.delete(c.peer);online.room.players=online.room.players.filter(p=>p.id!==c.peer);removeRemote(c.peer);if(online.room)hostBroadcastRoom();}});});peer.on('open',id=>{const trackId=document.getElementById('online-track').value;const track=ALL_TRACKS.find(t=>t.id===trackId);online.players=new Map([[id,online.name]]);online.room={id:String(slot).padStart(2,'0'),peerId:id,trackId:track?.id||ALL_TRACKS[0].id,hostId:id,started:false,players:[{id,name:online.name}]};updateOnlineRoom(online.room,id);setOnlineStatus('Lobby is open. Keep this page open while others join.');});peer.on('error',e=>{if(e.type==='unavailable-id'){try{peer.destroy()}catch{}online.peer=null;hostPublicRoom(slot+1);}else setOnlineStatus('Could not host a room: '+e.type);});}
+        function scanOnlineLobbies(){if(!online.discoveryPeer||online.discoveryPeer.destroyed)return;const scan=++online.scanId,found=new Map();let finished=0;setOnlineStatus('Checking public lobbies…');document.getElementById('online-lobbies').replaceChildren();const done=(n,room)=>{if(scan!==online.scanId||found.has(n))return;found.set(n,room||null);finished++;if(finished>=ONLINE_ROOM_SLOTS){const open=[...found.values()].filter(r=>r&&!r.started);renderOnlineLobbies(open);setOnlineStatus(open.length?'Choose a lobby or host your own.':'No waiting public lobbies are open. Host one to get started.');}};for(let n=1;n<=ONLINE_ROOM_SLOTS;n++){try{const c=online.discoveryPeer.connect(publicPeerId(n),{reliable:true});c.on('open',()=>c.send({type:'peek'}));c.on('data',m=>{if(m.type==='info'&&m.room)done(n,m.room);});c.on('error',()=>done(n,null));c.on('close',()=>done(n,null));}catch(e){done(n,null);}}setTimeout(()=>{for(let n=1;n<=ONLINE_ROOM_SLOTS;n++)done(n,null);},6500);}
+        function joinOnlineRoom(room){if(online.discoveryPeer){online.discoveryPeer.destroy();online.discoveryPeer=null;}setOnlineStatus('Joining lobby…');const peer=makePeer();online.peer=peer;peer.on('open',()=>{const conn=peer.connect(room.peerId,{reliable:true});online.hostConn=conn;conn.on('open',()=>conn.send({type:'join',name:online.name}));conn.on('data',m=>{if(m.type==='joined'||m.type==='room')updateOnlineRoom(m.room,m.you);else if(m.type==='playerState'){if(m.id!==online.youId)ensureRemote(m.id,m.name).target=m.state;}else if(m.type==='start')beginOnlineRace(m.trackId,m.startsAt);else if(m.type==='finish'){setOnlineStatus(m.name+' finished in '+formatTimeMs(m.time));showHudToast(m.name+' finished!');}else if(m.type==='closed'){setOnlineStatus('The host closed the lobby.');leaveOnline(false);}else if(m.type==='error')setOnlineStatus(m.message);});conn.on('error',()=>setOnlineStatus('Could not connect to the host. Try another network.'));conn.on('close',()=>{if(online.room&&!online.isHost){setOnlineStatus('The host left or the connection ended.');online.room=null;online.started=false;online.remotes.forEach((_,id)=>removeRemote(id));}});});peer.on('error',e=>setOnlineStatus('Peer connection problem: '+e.type));}
+        function connectPeerNetwork(){if(typeof Peer==='undefined'){setOnlineStatus('PeerJS did not load. Check your internet connection and reload.');return;}const name=cleanRaceName(onlineNameInput.value);if(!name){setOnlineStatus('Choose a race name first.');onlineNameInput.focus();return;}online.name=name;localStorage.setItem('polytrack-player-name',name);setOnlineStatus('Connecting to the PeerJS lobby network…');if(online.discoveryPeer)online.discoveryPeer.destroy();const peer=makePeer();online.discoveryPeer=peer;peer.on('open',()=>{onlineSetup.style.display='none';onlineTools.style.display='flex';scanOnlineLobbies();});peer.on('error',e=>{if(e.type!=='peer-unavailable')setOnlineStatus('Could not reach the public connection service: '+e.type);});}
+        function beginOnlineRace(trackId,startsAt){const idx=ALL_TRACKS.findIndex(t=>t.id===trackId);if(idx<0){setOnlineStatus('This game version does not have the lobby track.');return;}const delay=Math.max(0,(startsAt||Date.now())-Date.now());online.started=true;setTimeout(()=>{selectTrack(idx);onlineModal.style.display='none';setActiveScreen('DRIVE');},delay);}
+        function hostStartRace(){if(!online.isHost||!online.room)return;const startsAt=Date.now()+3000;online.room.started=true;for(const c of online.conns.values())try{c.send({type:'start',trackId:online.room.trackId,startsAt});}catch(e){}beginOnlineRace(online.room.trackId,startsAt);}
+        function leaveOnline(closeModal=true){if(online.isHost){for(const c of online.conns.values())try{c.send({type:'closed'});c.close();}catch(e){}}else try{online.hostConn?.close();}catch(e){}try{online.peer?.destroy();}catch(e){}if(online.discoveryPeer&&online.discoveryPeer!==online.peer)try{online.discoveryPeer.destroy();}catch(e){}online.peer=null;online.discoveryPeer=null;online.hostConn=null;online.room=null;online.isHost=false;online.started=false;online.players.clear();online.conns.clear();online.remotes.forEach((_,id)=>removeRemote(id));document.getElementById('online-room').style.display='none';onlineSetup.style.display='grid';onlineTools.style.display='none';if(closeModal)onlineModal.style.display='none';}
+        document.getElementById('btn-online-race').addEventListener('click',openOnline);
+        document.getElementById('online-close').addEventListener('click',()=>onlineModal.style.display='none');
+        document.getElementById('online-connect').addEventListener('click',connectPeerNetwork);
+        document.getElementById('online-refresh').addEventListener('click',scanOnlineLobbies);
+        document.getElementById('online-create').addEventListener('click',()=>hostPublicRoom(1));
+        document.getElementById('online-leave').addEventListener('click',()=>leaveOnline(false));
+        document.getElementById('online-start').addEventListener('click',hostStartRace);
+        ALL_TRACKS.filter(t=>!String(t.id).startsWith('custom_')).forEach(t=>{const o=document.createElement('option');o.value=t.id;o.textContent=t.name;document.getElementById('online-track').appendChild(o);});
+        function updateOnline(dt){if(!online.room)return;if(GAME.screen==='DRIVE'&&online.started&&online.peer?.open&&performance.now()-online.lastStateAt>60){online.lastStateAt=performance.now();const p=playerCar.group.position,q=playerCar.group.quaternion,state={x:p.x,y:p.y,z:p.z,qx:q.x,qy:q.y,qz:q.z,qw:q.w};if(online.isHost){for(const c of online.conns.values())try{c.send({type:'playerState',id:online.peer.id,name:online.name,state});}catch(e){}}else if(online.hostConn?.open)try{online.hostConn.send({type:'state',state});}catch(e){}}online.remotes.forEach(r=>{if(!r.target)return;const s=r.target;r.car.group.position.lerp(new THREE.Vector3(s.x,s.y,s.z),Math.min(1,dt*12));r.car.group.quaternion.slerp(new THREE.Quaternion(s.qx,s.qy,s.qz,s.qw),Math.min(1,dt*12));});}
+        function sendOnlineFinish(time){if(!online.room||!online.started)return;const msg={type:'finish',time};if(online.isHost){for(const c of online.conns.values())try{c.send({type:'finish',name:online.name,time});}catch(e){}}else try{online.hostConn?.send(msg);}catch(e){}}
+                window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
@@ -10196,6 +10262,7 @@ function makeReferencePhysics(m, models, carVertices) {
             const dt = Math.min(clock.getDelta(), 0.05);
             textures.boost.offset.y -= dt * 1.8;
             updatePhysicsAndTriggers(dt);
+            updateOnline(dt);
             renderer.render(scene, camera);
         }
 
